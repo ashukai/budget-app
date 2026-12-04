@@ -798,6 +798,25 @@ function reviewCard(p, key){
 }
 
 /* ---------- Month: what changed before salary ---------- */
+// Where one unexpected cost is paid from, and what gives way for it: this month worked out with and without it
+function oneoffNote(p, R, key, i){
+  const o = ((S.months[key] || {}).oneoffs || [])[i];
+  if (!o || !(+o.amt > 0)) return 'Type the amount, then tap the account it is paid from.';
+  const mi = monthIn(key), R0 = compute(p, {...mi, oneoffs:mi.oneoffs.filter((x, j) => j !== i)}, wioStart(key));
+  const nbdSent = R.sentNbd != null, revoSent = R.sentHsbc != null;
+  const how = o.bank === 'NBD' ? (R.nbdLeft <= -0.5 && R.nbdLeft < R0.nbdLeft - 0.5 ? 'Paid in NBD: send it with “WIO → NBD: send the rest”.' : nbdSent ? 'Paid from money already in NBD.' : 'Paid in NBD: added to the WIO → NBD transfer.')
+    : o.bank === 'REVO' ? (R.hsbcLeft <= -0.5 && R.hsbcLeft < R0.hsbcLeft - 0.5 ? 'Paid in Revo: send it with “WIO → HSBC → Revo: send the rest”.' : revoSent ? 'Paid from the money already in Revo.' : 'Paid in Revo: added to the WIO → HSBC → Revo transfer.')
+    : 'Paid straight from WIO.';
+  const room = [], d = (a, b) => Math.round(a) - Math.round(b);
+  const ib = d(R0.toIbkr, R.toIbkr), wio = d(R0.wioSav + R0.petty, R.wioSav + R.petty), left = d(R0.leftOver, R.leftOver);
+  if (ib > 0) room.push(`${r0(ib)} less to IBKR`);
+  if (wio > 0) room.push(`${r0(wio)} from WIO (savings now ${r0(R.wioSav)})`);
+  if (wio < 0) room.push(`${r0(-wio)} back to WIO spending money, as IBKR goes in hundreds`);
+  if (left > 0) room.push(`${r0(left)} that was left over in ${o.bank === 'NBD' ? 'NBD' : 'Revo'}`);
+  if (left < 0) room.push(`${r0(-left)} stays in ${o.bank === 'NBD' ? 'NBD' : 'Revo'} for next month`);
+  return how + (room.length ? ` Room made by: ${room.join(', ')}.` : '');
+}
+
 function viewMonth(p, R, key){
   const m = S.months[key] || {}, t = T(), carry = carryIn(key);
   const mortAmt = (R.row('mortdxb') || {}).aed || 0;
@@ -835,10 +854,10 @@ function viewMonth(p, R, key){
   }
   if (!ccDone && ccRow) bills += group('Other', ccRow);
   const oo = (m.oneoffs || []).map((o,i) => row(txt(`m.oneoffs.${i}.name`, o.name, {ph:'What was it?', label:'Unexpected cost'}),
-      num(`m.oneoffs.${i}.amt`, o.amt, {label:'Amount in AED'}), {unit:'AED', cls:'oo', end:chip(`m.oneoffs.${i}.bank`, o.bank) + del('del-oneoff', i, o.name || 'cost')})).join('');
+      num(`m.oneoffs.${i}.amt`, o.amt, {label:'Amount in AED'}), {unit:'AED', cls:'oo', cap:esc(oneoffNote(p, R, key, i)), end:chip(`m.oneoffs.${i}.bank`, o.bank) + del('del-oneoff', i, o.name || 'cost')})).join('');
   return `
   ${group('Before salary', before, 'Type these just before salary day: they set this month’s transfers and show how last month went on Today.')}
-  ${group('Unexpected costs', oo + link('add-oneoff', 'Add an unexpected cost'), 'A repair, a gift or a fine. Tap the bank to switch between NBD, Revo and WIO; that transfer grows by the amount.')}
+  ${group('Unexpected costs', oo + link('add-oneoff', 'Add an unexpected cost'), 'A repair, a gift or a fine. Tap the account to switch between NBD, Revo and WIO. Under each cost: where it is paid from and what makes room for it.')}
   ${bills}
   ${group('Note', row(txt('m.note', m.note, {ph:'What you did before salary', label:'Note for this month'}), null, {tag:'label'}))}`;
 }
@@ -975,7 +994,7 @@ function chart(A, B, M){
 
 /* ---------- Settings: theme, and where your data lives ---------- */
 // Bump together with CACHE in sw.js on every release, so phones pick it up.
-const APP_VERSION = 14, APP_DATE = '24 Nov 2026';
+const APP_VERSION = 15, APP_DATE = '5 Dec 2026';
 const theme = () => { try { return localStorage.getItem('budget-theme') || 'auto'; } catch(e) { return 'auto'; } };
 function setTheme(v){
   try { if (v === 'auto') localStorage.removeItem('budget-theme'); else localStorage.setItem('budget-theme', v); } catch(e) {}
