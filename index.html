@@ -212,6 +212,21 @@ details.more ul{margin:0;padding:0 16px 12px;list-style:none;font-size:15px;colo
 /* Budget + Grow */
 .split{display:flex;height:12px;border-radius:99px;overflow:hidden;background:var(--fill);margin:14px 0 12px}
 .split i{display:block;height:100%}
+.mm + .mm{border-top:.5px solid var(--hair)}
+.mm summary{list-style:none;cursor:pointer;padding:12px 0}
+.mm summary::-webkit-details-marker{display:none}
+.mm-top{display:flex;justify-content:space-between;align-items:baseline;gap:12px;font-size:16px;font-weight:600}
+.mm-top span{font-size:13px;color:var(--muted);font-weight:400;white-space:nowrap}
+.mm-top span::after{content:" ›";color:var(--faint)}
+.mm[open] .mm-top span::after{content:" ⌄"}
+.mm .split{margin:8px 0 6px;height:8px}
+.mm-fig{display:flex;justify-content:space-between;gap:12px;font-size:14px;color:var(--muted)}
+.mm-fig b{color:var(--ink);font-variant-numeric:tabular-nums;font-weight:600}
+.mm .sum{margin:0 0 12px}
+.sl.tot.sp b{color:var(--ink)}
+.sl.tot i{font-weight:400}
+.yr{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:14px;color:var(--muted);margin:4px 0 6px}
+.yr b{color:var(--ink);font-variant-numeric:tabular-nums}
 .legend{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 18px}
 .legend div{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--muted);min-width:0}
 .legend b{margin-left:auto;color:var(--ink);font-variant-numeric:tabular-nums;font-weight:600}
@@ -302,6 +317,8 @@ const DEFAULT_PLAN = {
   ratesAuto: true,
   saveRound: 100, saveRoundFrom: '2026-11',   // savings are rounded down to this; the rest is spending money in WIO
   partnerDirectFrom: '2026-11',   // from this month the partner's share goes straight from WIO; '' = through NBD
+  surprise: {monthly:0, from:''},   // set aside each month for unexpected costs; the pot stays in WIO and pays them first
+  servicePot: {from:''},            // from this month the home service fee is set aside every month in NBD and the bill is paid from it
   ideas: {}
 };
 // Words that name people and places live in your data (plan.text), not in this public code.
@@ -386,7 +403,9 @@ function compute(p, m, wioStart){
   const fixedTotal = rows.reduce((t,r) => t + r.aed, 0);
   const extras = p.extras.map(e => ({...e, plan:+e.amt || 0, now: ex[e.id] != null ? ex[e.id] : (+e.amt || 0)}));
   const extrasPlan = extras.reduce((t,e) => t + e.plan, 0);
-  const remaining = income - fixedTotal - extrasPlan - p.hsbcFee;
+  // the surprise pot: set aside every month, pays unexpected costs first (for a normal month: the plan's amount)
+  const sur = m.sur || {start:0, add:(p.surprise || {}).from ? +(p.surprise.monthly) || 0 : 0};
+  const remaining = income - fixedTotal - extrasPlan - p.hsbcFee - sur.add;
   const living = p.spendRevo + p.spendWio;
   const saveRaw = remaining - living, save = roundDown(saveRaw, m.round), savePetty = saveRaw - save;
 
@@ -399,7 +418,7 @@ function compute(p, m, wioStart){
   for (const r of rows) {
     if (r.paid) continue;
     if (r.id === 'mortdxb' && direct) {   // only the bills NBD pays; the partner's share leaves WIO on its own
-      for (const [n, v] of [['Internet', p.dxb.internet], ['Service fee', p.dxb.service], [label.utility + ' ' + label.home, dewaDxb]]) { nbd += v; nbdParts.push([n, v]); }
+      for (const [n, v] of [['Internet', p.dxb.internet], [m.svc ? 'Service fee, set aside' : 'Service fee', p.dxb.service], [label.utility + ' ' + label.home, dewaDxb]]) { nbd += v; nbdParts.push([n, v]); }
     }
     else if (r.from === 'NBD') { nbd += r.aed; nbdParts.push([r.name, r.aed]); }
     else if (r.from === 'REVO') { revo += r.aed; revoParts.push([r.eur ? r.name + ' (sent on in EUR)' : r.name, r.aed]); }
@@ -423,11 +442,17 @@ function compute(p, m, wioStart){
     else if (o.bank === 'REVO') { revo += v; revoParts.push([nm, v]); }
     else { wioOut += v; wioOneoffs += v; wioParts.push([nm, v]); }
   }
-  // a bigger service-fee bill than usual at home: the extra comes from salary, the partner's share stays the same
-  const serviceDxb = m.serviceDxb != null ? m.serviceDxb : p.dxb.service;
-  const mortRow = row('mortdxb');
-  const serviceExtra = mortRow && !mortRow.paid ? serviceDxb - p.dxb.service : 0;
-  if (serviceExtra) { nbd += serviceExtra; nbdParts.push(['Service fee extra', serviceExtra]); }
+  const ooTotal = oneoffs.reduce((t, o) => t + +o.amt, 0);
+  const surAvail = Math.max(0, sur.start + sur.add), surUsed = Math.min(ooTotal, surAvail), surEnd = surAvail - surUsed;
+  // the home service fee. With the pot on, the usual amount is set aside in NBD every month and a bill is paid from it;
+  // only what the pot can't cover comes from salary. Without it, a bigger bill than usual takes the extra from salary.
+  const svc = m.svc || null;
+  const serviceDxb = m.serviceDxb != null ? +m.serviceDxb : svc ? 0 : p.dxb.service;
+  const mortRow = row('mortdxb'), homeBills = mortRow && !mortRow.paid;
+  let serviceExtra = 0, svcAvail = 0, svcEnd = 0;
+  if (svc) { svcAvail = svc.start + (homeBills ? p.dxb.service : 0); serviceExtra = homeBills ? Math.max(0, serviceDxb - svcAvail) : 0; svcEnd = Math.max(0, svcAvail - (homeBills ? serviceDxb : 0)); }
+  else serviceExtra = homeBills ? serviceDxb - p.dxb.service : 0;
+  if (serviceExtra) { nbd += serviceExtra; nbdParts.push([svc ? 'Service fee, more than the pot holds' : 'Service fee extra', serviceExtra]); }
   // the partner's share of the home loan: what is left after the bills
   const mort = row('mortdxb');
   let toPartner = mort && !mort.paid ? mort.aed - p.dxb.internet - p.dxb.service - dewaDxb : 0;
@@ -449,14 +474,15 @@ function compute(p, m, wioStart){
 
   const start = wioStart != null ? wioStart : p.wioSavings;
   let wioAfter = start + incomeMonth - nbdSend - hsbcSend - wioOut;
-  let wioSav = wioAfter - p.spendWio;
+  const keep = p.spendWio + surEnd;    // stays in WIO but is not savings: spending money and the surprise pot
+  let wioSav = wioAfter - keep;
   // savings over the WIO goal ride along to Revo for IBKR
   let toIbkr = 0, hsbcTotal = hsbcSend;
   if (wioSav > p.wioGoal) {
     toIbkr = roundDown(Math.floor(wioSav - p.wioGoal), m.round);
     hsbcTotal = hsbcSend > 0 ? hsbcSend + toIbkr : Math.ceil(toIbkr + p.hsbcFee);
     if (hsbcSend === 0 && toIbkr === 0) hsbcTotal = 0;
-    wioAfter -= (hsbcTotal - hsbcSend); wioSav = wioAfter - p.spendWio;
+    wioAfter -= (hsbcTotal - hsbcSend); wioSav = wioAfter - keep;
   }
   // Amounts already sent (kept when you tick the step). A cost that changes afterwards leaves money over, or short.
   const ticked = m.done || {}, sentAll = m.sent || {};
@@ -468,19 +494,19 @@ function compute(p, m, wioStart){
     const planned = m.ibkrPlan != null ? +m.ibkrPlan : toIbkr;
     const fixed = sent.ibkr != null ? Math.max(0, +sent.ibkr) : planned > 0 ? Math.max(0, roundDown(Math.floor(+sent.hsbc - base), m.round)) : 0;
     const total = fixed > 0 ? base + fixed : hsbcSend;
-    wioAfter -= total - hsbcTotal; wioSav = wioAfter - p.spendWio;
+    wioAfter -= total - hsbcTotal; wioSav = wioAfter - keep;
     toIbkr = fixed; hsbcTotal = total;
   }
   const nbdLeft = sent.nbd != null ? +sent.nbd - nbdSend : 0;
   const hsbcLeft = sent.hsbc != null ? +sent.hsbc - hsbcTotal : 0;
   const leftOver = Math.max(0, nbdLeft) + Math.max(0, hsbcLeft);   // left WIO, sits in NBD / Revo
-  wioAfter -= leftOver; wioSav = wioAfter - p.spendWio;
+  wioAfter -= leftOver; wioSav = wioAfter - keep;
   const petty = wioSav - roundDown(wioSav, m.round);     // rounded off the savings: extra spending money in WIO
   wioSav -= petty;
-  const saveThis = wioSav - start + toIbkr;
+  const saveThis = wioSav - (start - sur.start) + toIbkr;
   return {income, rows, row, fixedTotal, extras, extrasPlan, remaining, living, save, subsNbd, subsRevo, zgEur, jpYen,
     nbdParts, revoParts, zabaParts, nbdNeed, revoNeed, nbdSend, hsbcSend, hsbcTotal, zaba, toPartner, dewaDxb,
-    extraNbd, extraRevo, start, wioAfter, wioSav, toIbkr, saveThis, wioOut, paid, oneoffs, wioOneoffs, serviceDxb, serviceExtra, nbdLeft, hsbcLeft, leftOver, petty, saveRaw, savePetty, round:m.round, direct, partnerPaid, partnerLeft, sentPartner, dewaTyped:m.dewaDxb != null, sentNbd:sent.nbd, sentHsbc:sent.hsbc, salaryUsd, incomeMonth, midAed, fxLoss, received:m.aedReceived != null, costsDue, costParts,
+    extraNbd, extraRevo, start, wioAfter, wioSav, toIbkr, saveThis, wioOut, paid, oneoffs, wioOneoffs, serviceDxb, serviceExtra, svc, svcAvail, svcEnd, ooTotal, surStart:sur.start, surAdd:sur.add, surAvail, surUsed, surEnd, nbdLeft, hsbcLeft, leftOver, petty, saveRaw, savePetty, round:m.round, direct, partnerPaid, partnerLeft, sentPartner, dewaTyped:m.dewaDxb != null, sentNbd:sent.nbd, sentHsbc:sent.hsbc, salaryUsd, incomeMonth, midAed, fxLoss, received:m.aedReceived != null, costsDue, costParts,
     paidRows:rows.filter(r => r.paid), paidBefore:rows.filter(r => r.paid).reduce((t,r) => t + r.aed, 0)};
 }
 
@@ -497,11 +523,27 @@ function carryIn(key){
 // A month as typed, with last month's left-overs filled in where you typed nothing
 function monthIn(key){
   if (memo.m.has(key)) return memo.m.get(key);
-  const m = S.months[key] || {}, c = carryIn(key);
-  const out = {...m, extraNbd:m.extraNbd != null ? m.extraNbd : (c.nbd || undefined), extraRevo:m.extraRevo != null ? m.extraRevo : (c.revo || undefined), carried:c,
+  const m = S.months[key] || {}, c = carryIn(key), q = planFor(key);
+  // the two pots, as they stand before this salary: typed in, or carried on from last month
+  const sp = q.surprise || {}, surOn = !!sp.from && key >= sp.from;
+  const sur = {add:surOn ? +sp.monthly || 0 : 0, start:surOn ? (m.surprisePotNow != null ? Math.max(0, +m.surprisePotNow) : potCarried(key, sp.from, 'surEnd')) : 0};
+  const vp = q.servicePot || {};
+  let svc = null, extraNbd = m.extraNbd != null ? m.extraNbd : (c.nbd || undefined);
+  if (vp.from && key >= vp.from) {
+    svc = {start:m.servicePotNow != null ? Math.max(0, +m.servicePotNow) : potCarried(key, vp.from, 'svcEnd')};
+    // what you typed as left in NBD includes the pot: only the rest pays this month's bills
+    if (m.extraNbd != null) { svc.start = Math.min(svc.start, Math.max(0, +m.extraNbd)); extraNbd = +m.extraNbd - svc.start; }
+  }
+  const out = {...m, extraNbd, extraRevo:m.extraRevo != null ? m.extraRevo : (c.revo || undefined), carried:c, sur, svc,
     direct:(from => !!from && key >= from)(m.frozen ? m.frozen.partnerDirectFrom : S.plan.partnerDirectFrom),
     round:(q => q.saveRoundFrom && key >= q.saveRoundFrom ? +q.saveRound || 0 : 0)(planFor(key))};
   memo.m.set(key, out); return out;
+}
+// A pot at the start of a month is what it held at the end of the month before (empty in its first month)
+function potCarried(key, from, field){
+  if (key <= from) return 0;
+  const prev = addMonths(key, -1);
+  return Math.max(0, compute(planFor(prev), monthIn(prev), wioStart(prev))[field] || 0);
 }
 function wioStart(key, depth = 0){
   if (memo.w.has(key)) return memo.w.get(key);
@@ -516,7 +558,8 @@ function wioStartRaw(key, depth){
   if (back == null) return S.plan.wioSavings;
   const prev = addMonths(key, -1);
   const q = planFor(prev);
-  return Math.min(compute(q, monthIn(prev), wioStart(prev, depth + 1)).wioSav, q.wioGoal);
+  const P = compute(q, monthIn(prev), wioStart(prev, depth + 1));
+  return Math.min(P.wioSav, q.wioGoal) + P.surEnd;   // the surprise pot stays in WIO too
 }
 
 function ideasList(p){
@@ -548,7 +591,7 @@ function effPlan(){
 }
 /* ---------- past months keep the amounts and rates they had ---------- */
 const RATES = ['usdPerAed', 'eurPerAed', 'aedPerJpy'];
-const FROZEN = ['salaryUsd', ...RATES, 'fixed', 'zg', 'jp', 'dxb', 'subs', 'extras', 'hsbcFee', 'spendRevo', 'spendWio', 'wioGoal', 'wioFxPct', 'saveRound', 'saveRoundFrom', 'partnerDirectFrom', 'places'];
+const FROZEN = ['salaryUsd', ...RATES, 'fixed', 'zg', 'jp', 'dxb', 'subs', 'extras', 'hsbcFee', 'spendRevo', 'spendWio', 'wioGoal', 'wioFxPct', 'saveRound', 'saveRoundFrom', 'partnerDirectFrom', 'places', 'surprise', 'servicePot'];
 const pick = (o, ks) => clone(Object.fromEntries(ks.filter(k => o[k] !== undefined).map(k => [k, o[k]])));
 const currentKey = () => { const t = new Date(), d = t.getDate() >= 15 ? t : new Date(t.getFullYear(), t.getMonth() - 1, 1); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); };
 // The plan a month is worked out from: frozen when it is over; the rates of its transfer day once transfers have begun
@@ -677,7 +720,7 @@ function viewToday(p, R, key){
   <div class="card">
     <div class="goal-top"><span>WIO savings after salary</span><b>${r0(R.wioSav)} <small>/ ${r0(p.wioGoal)} AED</small></b></div>
     <div class="track" aria-hidden="true"><i style="width:${goalPct}%"></i></div>
-    <p class="cap">${aed(R.saveThis)} saved this month. A normal month saves ${aed(R.save)}.${p.wioGoal - R.wioSav > 0 ? ` ${aed(p.wioGoal - R.wioSav)} to go.` : ' Goal reached.'}</p>
+    <p class="cap">${aed(R.saveThis)} saved this month. A normal month saves ${aed(R.save)}.${p.wioGoal - R.wioSav > 0 ? ` ${aed(p.wioGoal - R.wioSav)} to go.` : ' Goal reached.'}${R.surEnd >= 0.5 ? ` The surprise pot, ${aed(R.surEnd)}, is kept apart.` : ''}</p>
   </div>
 
   ${live.length && nDone === live.length ? `<div class="alldone"><b aria-hidden="true">✓</b><div>All done for ${MONTHS[+key.slice(5) - 1]}<span>${aed(R.wioSav)} saved in WIO${R.toIbkr ? ` and ${aed(R.toIbkr)} on its way to IBKR` : ''}. Nothing else to move.</span></div></div>` : ''}
@@ -694,7 +737,7 @@ function viewToday(p, R, key){
 // Salary in, costs out, living money set aside: what is left is this month's saving.
 function monthCard(p, R){
   const living = p.spendRevo + p.spendWio, already = R.extraNbd + R.extraRevo;
-  const feeEtc = R.incomeMonth - R.costsDue - living - R.petty + already - R.leftOver - R.saveThis;
+  const feeEtc = R.incomeMonth - R.costsDue - living - R.petty + already - R.leftOver - R.saveThis - R.surAdd + R.surUsed;
   const N = compute(p, {round:R.round}, 0);
   const line = (label, v, cap, cls) => `<div class="sl ${cls || ''}"><span>${label}${cap ? `<i>${cap}</i>` : ''}</span><b>${v}</b></div>`;
   const costList = Object.entries(R.costParts).filter(([, l]) => l.length).map(([bank, l]) =>
@@ -705,7 +748,7 @@ function monthCard(p, R){
   const salaryDiff = R.incomeMonth - R.income; if (Math.abs(salaryDiff) >= 1) why.push(`${salaryDiff > 0 ? '+' : '−'}${r0(Math.abs(salaryDiff))} salary`);
   if (R.leftOver >= 1) why.push(`−${r0(R.leftOver)} left over in NBD/Revo for next month`);
   const kept = R.petty - R.savePetty; if (Math.abs(kept) >= 1) why.push(`${kept > 0 ? '−' : '+'}${r0(Math.abs(kept))} rounding`);
-  const other = R.saveThis - R.save - R.paidBefore - already - salaryDiff + R.leftOver + kept;
+  const other = R.saveThis - R.save - R.paidBefore - already - salaryDiff + R.leftOver + kept;   // unexpected costs the pot paid are not in here
   if (Math.abs(other) >= 1) why.push(`${other > 0 ? '+' : '−'}${r0(Math.abs(other))} bills ${other > 0 ? 'lower' : 'higher'} than usual`);
   return `
   <div class="card">
@@ -714,6 +757,8 @@ function monthCard(p, R){
       ${line('Salary', '+' + r0(R.incomeMonth), R.fxLoss >= 0.5 ? `${usd(R.salaryUsd)} · ${r0(R.fxLoss)} ${R.received ? 'lost' : 'expected'} to the exchange` : '')}
       <details class="sd2"><summary>${line('Costs due this month', '−' + r0(R.costsDue), 'Tap to see them all' + (R.paidRows.length ? ` · ${R.paidRows.map(r => esc(r.name)).join(', ')} already paid` : ''))}</summary><div class="clist">${costList}</div></details>
       ${line('Living money for the month', '−' + r0(living + R.petty), `${r0(p.spendRevo)} in Revo · ${r0(p.spendWio + R.petty)} in WIO${R.petty >= 0.5 ? `, ${r0(R.petty)} of it rounded off savings` : ''}`)}
+      ${R.surAdd ? line('Set aside for surprises', '−' + r0(R.surAdd), `Kept in WIO · the pot holds ${r0(R.surEnd)} after this month`) : ''}
+      ${R.surUsed >= 0.5 ? line('Unexpected costs paid from the pot', '+' + r0(R.surUsed), `${r0(R.ooTotal)} of unexpected costs are in the costs above`) : ''}
       ${Math.abs(feeEtc) >= 0.5 ? line('HSBC fee and rounding', (feeEtc > 0 ? '−' : '+') + r0(Math.abs(feeEtc))) : ''}
       ${already ? line('Already in Revo and NBD', '+' + r0(already)) : ''}
       ${R.leftOver >= 0.5 ? line('Left over in NBD and Revo', '−' + r0(R.leftOver), 'Sent but not needed; counts as already there next month') : ''}
@@ -736,10 +781,10 @@ function reviewPrev(p, key){
   r.ibkr = +m.ibkrSent || 0;
   // what you sent to IBKR includes the payday transfer, which the plan already took out of WIO
   const more = r.ibkr ? Math.max(0, r.ibkr - P.toIbkr) : 0, less = r.ibkr ? Math.max(0, P.toIbkr - r.ibkr) : 0;
-  r.wioExtra = m.wioNow + more - P.wioSav;          // above the plan's savings = WIO living money not spent
+  r.wioExtra = m.wioNow + more - P.wioSav - P.surEnd;   // above the plan's savings (and the surprise pot) = WIO living money not spent
   r.wioSpent = r.spendWio - r.wioExtra;
   if (m.extraRevo != null) { r.revoLeft = m.extraRevo - c.revo - less; r.revoSpent = q.spendRevo - r.revoLeft; }
-  if (m.extraNbd != null) r.nbdLeft = m.extraNbd - c.nbd;   // bills money not used
+  if (m.extraNbd != null) { const v = monthIn(key).svc; r.nbdLeft = m.extraNbd - c.nbd - (v ? v.start : 0); }   // bills money not used (the service-fee pot is kept)
   r.saved = P.saveThis + r.wioExtra + (r.revoLeft || 0) + (r.nbdLeft || 0);
   return r;
 }
@@ -758,13 +803,11 @@ function tipsFor(p, r, key){
   const months = Object.keys(S.months).sort().filter(k => k <= addMonths(key, -1)).slice(-6);
   const oneoffs = months.map(k => (S.months[k].oneoffs || []).reduce((t, o) => t + (+o.amt || 0), 0));
   const ooAvg = oneoffs.reduce((a, b) => a + b, 0) / (oneoffs.length || 1), last = oneoffs[oneoffs.length - 1] || 0;
-  if (last >= 500) tips.push(months.filter(k => (S.months[k].oneoffs || []).length).length > 1
+  if (last >= 500 && !(+(p.surprise || {}).monthly > 0)) tips.push(months.filter(k => (S.months[k].oneoffs || []).length).length > 1
     ? `${aed(last)} went on unexpected costs last month, about ${aed(ooAvg)} a month lately. Planning about ${r0(Math.ceil(ooAvg / 100) * 100)} a month for surprises keeps savings from dipping.`
     : `${aed(last)} went on unexpected costs last month. If costs like these come often, the recap will suggest a monthly amount to set aside once there are a few months to compare.`);
   const subs = p.subs.filter(x => +x.amt > 0).sort((a, b) => b.amt - a.amt), st = subs.reduce((t, x) => t + +x.amt, 0);
   if (st >= 300) tips.push(`Subscriptions cost ${aed(st)} a month, ${aed(st * 12)} a year. Biggest: ${subs.slice(0, 3).map(x => `${esc(x.name)} ${r0(x.amt)}`).join(', ')}. Grow → Possible savings shows what dropping each is worth.`);
-  const fx = (+p.wioFxPct || 0) / 100 * p.salaryUsd / p.usdPerAed, fees = (p.hsbcFee + fx) * 12;
-  if (fees >= 500) tips.push(`Transfer and exchange costs come to about ${aed(fees)} a year (HSBC ${r0(p.hsbcFee)} and WIO’s exchange ${r0(fx)} a month). A direct WIO → Revo route would save the HSBC part.`);
   return tips.slice(0, 4);
 }
 function reviewCard(p, key){
@@ -808,13 +851,16 @@ function oneoffNote(p, R, key, i){
     : o.bank === 'REVO' ? (R.hsbcLeft <= -0.5 && R.hsbcLeft < R0.hsbcLeft - 0.5 ? 'Paid in Revo: send it with “WIO → HSBC → Revo: send the rest”.' : revoSent ? 'Paid from the money already in Revo.' : 'Paid in Revo: added to the WIO → HSBC → Revo transfer.')
     : 'Paid straight from WIO.';
   const room = [], d = (a, b) => Math.round(a) - Math.round(b);
-  const ib = d(R0.toIbkr, R.toIbkr), wio = d(R0.wioSav + R0.petty, R.wioSav + R.petty), left = d(R0.leftOver, R.leftOver);
-  if (ib > 0) room.push(`${r0(ib)} less to IBKR`);
+  const ib = d(R0.toIbkr, R.toIbkr), wio = d(R0.wioSav + R0.petty, R.wioSav + R.petty), left = d(R0.leftOver, R.leftOver), pot = d(R0.surEnd, R.surEnd);
+  if (pot > 0) room.push(`${r0(pot)} from the surprise pot (${r0(R.surEnd)} left)`);
+  // paid from Revo money that was on its way to IBKR, while the pot sits in WIO: the savings just change place
+  const swap = ib > 0 && wio <= -100 ? Math.min(ib, -wio) : 0;
+  if (ib - swap > 0) room.push(`${r0(ib - swap)} less to IBKR`);
   if (wio > 0) room.push(`${r0(wio)} from WIO (savings now ${r0(R.wioSav)})`);
-  if (wio < 0) room.push(`${r0(-wio)} back to WIO spending money, as IBKR goes in hundreds`);
+  if (wio + swap < 0) room.push(`${r0(-(wio + swap))} back to WIO spending money, as IBKR goes in hundreds`);
   if (left > 0) room.push(`${r0(left)} that was left over in ${o.bank === 'NBD' ? 'NBD' : 'Revo'}`);
   if (left < 0) room.push(`${r0(-left)} stays in ${o.bank === 'NBD' ? 'NBD' : 'Revo'} for next month`);
-  return how + (room.length ? ` Room made by: ${room.join(', ')}.` : '');
+  return how + (room.length ? ` Room made by: ${room.join(', ')}.` : '') + (swap ? ` IBKR gets ${r0(swap)} less and WIO savings keep ${r0(swap)} more instead.` : '');
 }
 
 function viewMonth(p, R, key){
@@ -824,7 +870,7 @@ function viewMonth(p, R, key){
   const before = [
     row('Left in WIO right now', num('m.wioNow', m.wioNow, {empty:true, ph:r0(R.start), label:'Left in WIO right now'}), {tag:'label', unit:'AED', cap:'Everything in WIO before this salary'}),
     row('Left in Revo right now', num('m.extraRevo', m.extraRevo, {empty:true, ph:r0(carry.revo), label:'Left in Revo right now'}), {tag:'label', unit:'AED', cap:carry.revo && m.extraRevo == null ? `${r0(carry.revo)} left over from ${monthName(carry.from)}'s transfer` : 'Used first for this month, so less is sent'}),
-    row('Left in NBD right now', num('m.extraNbd', m.extraNbd, {empty:true, ph:r0(carry.nbd), label:'Left in NBD right now'}), {tag:'label', unit:'AED', cap:carry.nbd && m.extraNbd == null ? `${r0(carry.nbd)} left over from ${monthName(carry.from)}'s transfer` : 'Used first for this month, so less is sent'}),
+    row('Left in NBD right now', num('m.extraNbd', m.extraNbd, {empty:true, ph:r0(carry.nbd + (R.svc ? R.svc.start : 0)), label:'Left in NBD right now'}), {tag:'label', unit:'AED', cap:(carry.nbd && m.extraNbd == null ? `${r0(carry.nbd)} left over from ${monthName(carry.from)}'s transfer` : 'Used first for this month, so less is sent') + (R.svc && R.svc.start >= 0.5 ? `. ${r0(R.svc.start)} of it is the service-fee pot and stays` : '')}),
     row('Sent to IBKR since last salary', num('m.ibkrSent', m.ibkrSent, {empty:true, ph:'0', label:'Sent to IBKR since last salary'}), {tag:'label', unit:'AED', cap:'Everything, the payday transfer included. Counted as saved'})
   ].join('');
   // one row per bill: this month's amount where it changes, a switch where it may already be paid
@@ -837,8 +883,12 @@ function viewMonth(p, R, key){
     return row(esc(r.name), null, {tag:'label', cap:`${amt} · ${r.id === 'mortdxb' && R.direct ? esc(`bills on NBD, the rest from WIO to ${t.partner}`) : fromText(r)}${r.paid ? ' · paid before salary' : ''}`, end:sw('m.paid.' + r.id, r.paid, 'Already paid: ' + r.name)});
   };
   const homeRows = row(esc(t.utility), num('m.dewaDxb', m.dewaDxb, {empty:true, ph:r0(p.dxb.dewa), label:t.utility + ' this month'}), {tag:'label', unit:'AED', cap:esc(`Paid from the ${r0(mortAmt)}; changes what ${t.partner} gets`)})
-    + row('Service fee', num('m.serviceDxb', m.serviceDxb, {empty:true, ph:r0(p.dxb.service), label:'Service fee this month'}), {tag:'label', unit:'AED',
-        cap: R.serviceExtra > 0 ? `${aed(R.serviceExtra)} over the usual ${r0(p.dxb.service)} comes from this salary` : `Usually ${r0(p.dxb.service)}`});
+    + (R.svc ? row('Service fee bill', num('m.serviceDxb', m.serviceDxb, {empty:true, ph:'0', label:'Service fee bill this month'}), {tag:'label', unit:'AED',
+        cap: R.serviceDxb > 0 ? `Paid from the pot (${r0(R.svcAvail)} with this month’s ${r0(p.dxb.service)})` + (R.serviceExtra > 0 ? `; ${aed(R.serviceExtra)} more comes from this salary` : R.svcEnd >= 0.5 ? `; ${r0(R.svcEnd)} stays in it` : '; the pot is then empty')
+          : `No bill this month: ${r0(p.dxb.service)} is set aside in NBD. Type the bill when it comes`})
+      + row('Service-fee pot in NBD', num('m.servicePotNow', m.servicePotNow, {empty:true, ph:r0(R.svc.start), label:'Service-fee pot before this salary'}), {tag:'label', unit:'AED', cap:`Before this salary. ${r0(R.svcEnd)} after this month`})
+      : row('Service fee', num('m.serviceDxb', m.serviceDxb, {empty:true, ph:r0(p.dxb.service), label:'Service fee this month'}), {tag:'label', unit:'AED',
+        cap: R.serviceExtra > 0 ? `${aed(R.serviceExtra)} over the usual ${r0(p.dxb.service)} comes from this salary` : `Usually ${r0(p.dxb.service)}`}));
   const ccRow = cc ? row('Credit card bill', num('m.ex.cc', (m.ex || {}).cc, {empty:true, ph:r0(cc.amt), label:'Credit card this month'}), {tag:'label', unit:'AED', cap:'From NBD'}) : '';
   // bills grouped by place: home first, then your other places, then the rest
   const all = S.plan.places || [], places = [...all.filter(x => x === t.home), ...all.filter(x => x !== t.home)], groups = new Map(places.map(pl => [pl, []]));
@@ -857,12 +907,24 @@ function viewMonth(p, R, key){
       num(`m.oneoffs.${i}.amt`, o.amt, {label:'Amount in AED'}), {unit:'AED', cls:'oo', cap:esc(oneoffNote(p, R, key, i)), end:chip(`m.oneoffs.${i}.bank`, o.bank) + del('del-oneoff', i, o.name || 'cost')})).join('');
   return `
   ${group('Before salary', before, 'Type these just before salary day: they set this month’s transfers and show how last month went on Today.')}
-  ${group('Unexpected costs', oo + link('add-oneoff', 'Add an unexpected cost'), 'A repair, a gift or a fine. Tap the account to switch between NBD, Revo and WIO. Under each cost: where it is paid from and what makes room for it.')}
+  ${group('Unexpected costs', (R.surAdd || R.surStart ? row('Surprise pot in WIO', num('m.surprisePotNow', m.surprisePotNow, {empty:true, ph:r0(R.surStart), label:'Surprise pot before this salary'}), {tag:'label', unit:'AED',
+      cap:`Before this salary. +${r0(R.surAdd)} this month${R.surUsed >= 0.5 ? `, ${r0(R.surUsed)} used` : ''}: ${r0(R.surEnd)} left after`}) : '') + oo + link('add-oneoff', 'Add an unexpected cost'),
+    `A repair, a gift or a fine. Tap the account to switch between NBD, Revo and WIO. Under each cost: where it is paid from and what makes room for it.${R.surAdd || R.surStart ? ' The surprise pot pays first, so savings and IBKR only move once it is empty.' : ''}`)}
   ${bills}
   ${group('Note', row(txt('m.note', m.note, {ph:'What you did before salary', label:'Note for this month'}), null, {tag:'label'}))}`;
 }
 
 /* ---------- Budget: the usual month ---------- */
+// A fixed amount set aside every month for the costs nobody plans
+function surpriseGroup(p){
+  const sp = S.plan.surprise || {}, months = Object.keys(S.months).sort().slice(-6);
+  const seen = months.map(k => [k, (S.months[k].oneoffs || []).reduce((t, o) => t + (+o.amt || 0), 0)]).filter(([, v]) => v > 0);
+  const avg = seen.length ? seen.reduce((t, [, v]) => t + v, 0) / seen.length : 0;
+  const hist = seen.length ? ` Unexpected costs so far: ${seen.map(([k, v]) => `${MONTHS[+k.slice(5) - 1].slice(0, 3)} ${r0(v)}`).join(', ')}${seen.length > 1 ? `, about ${r0(avg)} a month` : ''}.` : '';
+  return group('Surprise pot', row('Set aside each month', num('p.surprise.monthly', +sp.monthly || 0, {label:'Set aside each month for surprises'}), {tag:'label', unit:'AED',
+      cap:+sp.monthly > 0 && sp.from ? `From ${monthName(sp.from)}. Kept in WIO, apart from savings` : 'Off: unexpected costs come out of savings and IBKR'}),
+    'Unexpected costs are paid from the pot first; what is not used stays for the next month.' + hist);
+}
 function viewBudget(p, R){
   const pct = v => R.income ? Math.max(0, v / R.income * 100) : 0;
   const extraT = R.extrasPlan + p.hsbcFee;
@@ -891,24 +953,27 @@ function viewBudget(p, R){
     <div class="hero-l">A normal month</div>
     <div class="kpi">${aed(R.income)}</div>
     <div class="split" aria-hidden="true">
-      <i style="width:${pct(R.fixedTotal)}%;background:var(--ink);opacity:.82"></i><i style="width:${pct(extraT)}%;background:var(--ink);opacity:.5"></i><i style="width:${pct(R.living + R.savePetty)}%;background:var(--ink);opacity:.24"></i><i style="width:${pct(R.save)}%;background:var(--accent)"></i>
+      <i style="width:${pct(R.fixedTotal)}%;background:var(--ink);opacity:.82"></i><i style="width:${pct(extraT)}%;background:var(--ink);opacity:.5"></i><i style="width:${pct(R.living + R.savePetty)}%;background:var(--ink);opacity:.24"></i><i style="width:${pct(R.surAdd)}%;background:var(--accent);opacity:.35"></i><i style="width:${pct(R.save)}%;background:var(--accent)"></i>
     </div>
     <div class="legend">
       <div><span class="dot" style="background:var(--ink);opacity:.82"></span>Fixed<b>${r0(R.fixedTotal)}</b></div>
       <div><span class="dot" style="background:var(--ink);opacity:.5"></span>Extra<b>${r0(extraT)}</b></div>
       <div><span class="dot" style="background:var(--ink);opacity:.24"></span>Living<b>${r0(R.living + R.savePetty)}</b></div>
+      ${R.surAdd ? `<div><span class="dot" style="background:var(--accent);opacity:.35"></span>Surprises<b>${r0(R.surAdd)}</b></div>` : ''}
       <div><span class="dot" style="background:var(--accent)"></span>Saved<b class="acc">${r0(R.save)}</b></div>
     </div>
   </div>
   ${group('Income', row('Usual salary', num('p.salaryUsd', p.salaryUsd, {label:'Usual salary in USD'}), {tag:'label', unit:'USD', sub:`= ${aed(R.income)} after exchange`}) + row('WIO exchange cost', num('p.wioFxPct', p.wioFxPct, {dec:true, label:'WIO exchange cost, percent'}), {tag:'label', unit:'%', cap:'Learned each time you type what arrived'}), 'Change this only if your base pay changes. Each month’s real salary goes on Today.')}
   ${group('Fixed costs', fixed)}
   ${group('Extra costs', extras, 'Tap the bank to change where a cost is paid from.')}
+  ${surpriseGroup(p)}
   ${group('Spending money', row('Keep in WIO', num('p.spendWio', p.spendWio, {label:'Spending money kept in WIO'}), {tag:'label', unit:'AED'}) + row('Send to Revo', num('p.spendRevo', p.spendRevo, {label:'Spending money sent to Revo'}), {tag:'label', unit:'AED'}) + row('Round savings down to', num('p.saveRound', p.saveRound, {label:'Round savings down to'}), {tag:'label', unit:'AED', cap:'The rest stays in WIO as spending money. 0 = no rounding'}))}
   ${group(esc(t.billsA), p.zg.map((z,i) => row(esc(z.name), num(`p.zg.${i}.amt`, z.amt, {d2:true, label:z.name + ', euro'}), {tag:'label', unit:'€', cap:z.note && z.note !== 'N/A' && z.note !== 'No Idea' ? esc(z.note) : ''})).join('') + row('Total', nf2.format(R.zgEur), {cls:'total', unit:'€', sub:`≈ ${aed(R.zgEur / p.eurPerAed)}`}))}
   ${group(esc(t.billsB), p.jp.map((z,i) => row(esc(z.name[0].toUpperCase() + z.name.slice(1)), num(`p.jp.${i}.amt`, z.amt, {label:z.name + ', yen'}), {tag:'label', unit:'¥'})).join('') + row('Total', nf0.format(R.jpYen), {cls:'total', unit:'¥', sub:`≈ ${aed(R.jpYen * p.aedPerJpy)}`}))}
   ${group(esc(`${t.home[0].toUpperCase() + t.home.slice(1)}, from the loan money on NBD`), row(esc(mort ? mort.name : 'Loan'), r0(mort ? mort.aed : 0), {unit:'AED'})
       + row('Internet', num('p.dxb.internet', p.dxb.internet, {label:'Internet at home'}), {tag:'label', unit:'AED'})
-      + row('Service fee', num('p.dxb.service', p.dxb.service, {label:'Service fee at home'}), {tag:'label', unit:'AED'})
+      + row('Service fee', num('p.dxb.service', p.dxb.service, {label:'Service fee at home'}), {tag:'label', unit:'AED', cap:(S.plan.servicePot || {}).from ? 'A month’s share' : ''})
+      + row('Set the service fee aside', null, {tag:'label', cap:(S.plan.servicePot || {}).from ? `From ${monthName(S.plan.servicePot.from)}: it builds up in NBD and pays the bill when it comes` : 'Off: a bigger bill than usual comes from that month’s salary', end:sw('p.servicePot.from', !!(S.plan.servicePot || {}).from, 'Set the service fee aside every month')})
       + row(esc(`${t.utility}, usual`), num('p.dxb.dewa', p.dxb.dewa, {label:'Usual utilities'}), {tag:'label', unit:'AED'})
       + row(esc(`Send ${t.partner}’s share straight from WIO`), null, {tag:'label', cap:S.plan.partnerDirectFrom ? `From ${monthName(S.plan.partnerDirectFrom)}; earlier months stay as they were` : 'Off: it goes through your NBD', end:sw('p.partnerDirectFrom', !!S.plan.partnerDirectFrom, 'Send the share straight from WIO')})
       + row(esc(`To ${t.partner}`), r0((mort ? mort.aed : 0) - p.dxb.internet - p.dxb.service - p.dxb.dewa), {cls:'total', unit:'AED'}))}
@@ -926,6 +991,44 @@ function ratesGroup(p){
 }
 
 /* ---------- Grow: possible savings, ETF, savings plan ---------- */
+// Every month so far: what came in, what was spent, what was kept. Real once the next month's balances are typed in.
+function monthByMonth(p, key){
+  const keys = [...new Set([...Object.keys(S.months), key])].filter(k => k <= key).sort().reverse();
+  if (!keys.length) return '';
+  const L = (label, v, cap, cls) => `<div class="sl ${cls || ''}"><span>${label}${cap ? `<i>${cap}</i>` : ''}</span><b>${v}</b></div>`;
+  const sg = v => (v < -0.5 ? '−' : '') + r0(Math.abs(v));
+  const yr = key.slice(0, 4), Y = {n:0, inc:0, spent:0, saved:0, pot:0, oo:0};
+  const months = keys.map(k => {
+    const q = planFor(k), R = compute(q, monthIn(k), wioStart(k));
+    const rv = S.months[addMonths(k, 1)] ? reviewPrev(q, addMonths(k, 1)) : null, real = !!rv && !rv.waiting;
+    const notSpent = real ? rv.saved - R.saveThis : 0;
+    const saved = R.saveThis + notSpent, pot = R.surAdd - R.surUsed, spent = R.incomeMonth - saved - pot;
+    const living = q.spendRevo + q.spendWio + R.petty, already = R.extraNbd + R.extraRevo;
+    const fee = R.incomeMonth - R.costsDue - living + already - R.leftOver - R.saveThis - pot;
+    if (k.startsWith(yr)) { Y.n++; Y.inc += R.incomeMonth; Y.spent += spent; Y.saved += saved; Y.pot += pot; Y.oo += R.ooTotal; }
+    const w = v => Math.max(0, Math.min(100, v / R.incomeMonth * 100)).toFixed(1);
+    const pct = R.incomeMonth ? Math.round(saved / R.incomeMonth * 100) : 0;
+    return `<details class="mm"><summary>
+      <div class="mm-top">${monthName(k)}<span>${real ? '' : 'planned · '}${pct} % saved</span></div>
+      <div class="split" aria-hidden="true"><i style="width:${w(saved)}%;background:var(--accent)"></i><i style="width:${w(pot)}%;background:var(--accent);opacity:.35"></i><i style="width:${w(spent)}%;background:var(--ink);opacity:.5"></i></div>
+      <div class="mm-fig"><span>Salary <b>${r0(R.incomeMonth)}</b></span><span>Spent <b>${sg(spent)}</b></span><span>Saved <b class="acc">${sg(saved)}</b></span></div>
+    </summary><div class="sum">
+      ${L('Bills and fixed costs', r0(R.costsDue - R.ooTotal), 'Loans, rent, bills, subscriptions, credit card')}
+      ${R.ooTotal >= 0.5 ? L('Unexpected costs', r0(R.ooTotal), R.surUsed >= 0.5 ? `${r0(R.surUsed)} of it paid from the surprise pot` : '') : ''}
+      ${L('Living money', r0(living), `${r0(q.spendRevo)} in Revo · ${r0(q.spendWio + R.petty)} in WIO`)}
+      ${Math.abs(fee) >= 0.5 ? L('HSBC fee and rounding', sg(fee)) : ''}
+      ${already >= 0.5 ? L('Already in NBD and Revo', '−' + r0(already), 'Left from the month before, so less was sent') : ''}
+      ${R.leftOver >= 0.5 ? L('Sent ahead for next month', r0(R.leftOver)) : ''}
+      ${real && Math.abs(notSpent) >= 0.5 ? L(notSpent > 0 ? 'Not spent after all' : 'Spent more than planned', notSpent > 0 ? '−' + r0(notSpent) : r0(-notSpent), 'From what was left before the next salary') : ''}
+      ${L('Spent', sg(spent), '', 'tot sp')}
+      ${Math.abs(pot) >= 0.5 ? L(pot > 0 ? 'Into the surprise pot' : 'Taken from the surprise pot', r0(Math.abs(pot)), `${r0(R.surEnd)} in the pot after this month`) : ''}
+      ${L('Saved', sg(saved), real ? 'Real: from what was left before the next salary' : 'Planned: becomes real once you type what is left before the next salary', 'tot')}
+    </div></details>`;
+  }).join('');
+  const yrLine = Y.n > 1 ? `<div class="yr"><span>${yr}, ${Y.n} months:</span><span>salary <b>${r0(Y.inc)}</b></span><span>spent <b>${sg(Y.spent)}</b></span><span>saved <b class="acc">${sg(Y.saved)}</b></span>${Y.oo >= 0.5 ? `<span>unexpected <b>${r0(Y.oo)}</b></span>` : ''}</div>` : '';
+  return `<section class="group"><h2 class="g-title">Month by month</h2><div class="card">${yrLine}${months}</div>
+    <p class="g-foot">Salary is what landed in WIO. Spent is everything that left, living money included. Saved is what stayed in WIO savings or went to IBKR. Tap a month for the details.</p></section>`;
+}
 function viewGrow(p, R, key){
   const M = etfMoney(p), i = mRate(p), n = p.etf.years * 12;
   const L = ideasList(p), extra = L.filter(x => x.on).reduce((t,x) => t + x.saves, 0);
@@ -951,6 +1054,7 @@ function viewGrow(p, R, key){
     ${extra ? `<div class="lines"><span><i style="background:var(--muted)"></i>Current plan</span><span><i style="background:var(--accent)"></i>With ideas</span></div>` : '<div style="height:12px"></div>'}
     ${chart(A, extra ? B : null, M)}
   </div>
+  ${monthByMonth(p, key)}
   ${group('ETF settings',
       row('Account currency', null, {end:seg('p.etf.cur', M.c, ['EUR','USD','AED'], 'IBKR account currency')})
     + row('IBKR now', num('p.ibkrHold.amt', heldIn(p, M.c), {d2:true, label:'IBKR balance now in ' + M.c}), {tag:'label', unit:unitC})
@@ -994,7 +1098,7 @@ function chart(A, B, M){
 
 /* ---------- Settings: theme, and where your data lives ---------- */
 // Bump together with CACHE in sw.js on every release, so phones pick it up.
-const APP_VERSION = 15, APP_DATE = '5 Dec 2026';
+const APP_VERSION = 16, APP_DATE = '5 Dec 2026';
 const theme = () => { try { return localStorage.getItem('budget-theme') || 'auto'; } catch(e) { return 'auto'; } };
 function setTheme(v){
   try { if (v === 'auto') localStorage.removeItem('budget-theme'); else localStorage.setItem('budget-theme', v); } catch(e) {}
@@ -1095,17 +1199,18 @@ function stepsFor(p, R, m){
   if (R.zaba > 0) st.push({id:'zabapay', t:'ZABA: pay the euro bills', a:eur(R.zaba), total:R.zaba, cur:'EUR', parts:R.zabaParts.map(([n, v]) => [n, v])});
   if (mort && !mort.paid) {
     const bills = p.dxb.internet + R.serviceDxb + R.dewaDxb;
-    st.push({id:'dxb', t:`NBD: pay internet, service fee, ${lb.utility}`, a:aed(bills), total:bills,
-      parts:[['Internet', p.dxb.internet], ['Service fee', R.serviceDxb], [lb.utility, R.dewaDxb]]});
+    st.push({id:'dxb', t:R.svc && !R.serviceDxb ? `NBD: pay internet, ${lb.utility}` : `NBD: pay internet, service fee, ${lb.utility}`, a:aed(bills), total:bills,
+      d:R.svc ? (R.serviceDxb ? `The service fee comes from the pot${R.serviceExtra > 0 ? `, ${r0(R.serviceExtra)} of it from this salary` : ''}${R.svcEnd >= 0.5 ? `; ${r0(R.svcEnd)} stays in it` : ', which is then empty'}` : `Leave ${r0(p.dxb.service)} for the service fee in NBD: the pot is then ${r0(R.svcEnd)}`) : '',
+      parts:[['Internet', p.dxb.internet], ...(R.serviceDxb || !R.svc ? [['Service fee', R.serviceDxb]] : []), [lb.utility, R.dewaDxb]]});
     if (!R.direct) st.push({id:'toPartner', t:`NBD → ${lb.partner}`, d:lb.partnerNote, a:aed(R.toPartner), total:R.toPartner,
       parts:[[mort.name, mort.aed], ['Internet', -p.dxb.internet], ['Service fee (usual)', -p.dxb.service], [lb.utility, -R.dewaDxb]]});
   }
   if (R.wioOneoffs > 0) st.push({id:'wiooff', t:'WIO: pay the unexpected costs', a:aed(R.wioOneoffs), total:R.wioOneoffs, parts:R.oneoffs.filter(o => o.bank === 'WIO').map(o => [o.name || 'Cost', +o.amt])});
   if (R.toIbkr > 0) st.push({id:'ibkr', t:'REVO → IBKR for the ETF', d:R.sentHsbc != null ? 'Already in Revo from this month’s transfer' : `Savings over the ${aed(p.wioGoal)} WIO goal`, a:aed(R.toIbkr), total:R.toIbkr});
   const togo = p.wioGoal - R.wioSav;
-  st.push({id:'wio', t:'Leave in WIO', d:`${aed(p.spendWio + R.petty)} of it is spending money for the month${R.petty >= 0.5 ? ` (${r0(R.petty)} rounded off savings)` : ''}; ${aed(R.wioSav)} is savings` + (togo > 0 ? `, ${aed(togo)} short of ${r0(p.wioGoal)}` : `, goal of ${r0(p.wioGoal)} reached`),
+  st.push({id:'wio', t:'Leave in WIO', d:`${aed(p.spendWio + R.petty)} of it is spending money for the month${R.petty >= 0.5 ? ` (${r0(R.petty)} rounded off savings)` : ''}${R.surEnd >= 0.5 ? `; ${aed(R.surEnd)} is the surprise pot` : ''}; ${aed(R.wioSav)} is savings` + (togo > 0 ? `, ${aed(togo)} short of ${r0(p.wioGoal)}` : `, goal of ${r0(p.wioGoal)} reached`),
     a:aed(R.wioAfter), total:R.wioAfter,
-    parts:tail([['Savings before salary', R.start], ['Salary', R.incomeMonth], ['To NBD', -(R.nbdSend + Math.max(0, R.nbdLeft))], ...(R.partnerPaid ? [[`To ${lb.partner}`, -R.partnerPaid]] : []), ['To Revo via HSBC', -(R.hsbcTotal + Math.max(0, R.hsbcLeft))], ...(R.wioOut - R.partnerPaid ? [['Paid from WIO', -(R.wioOut - R.partnerPaid)]] : [])], R.wioAfter)});
+    parts:tail([[R.surStart >= 0.5 ? 'In WIO before salary' : 'Savings before salary', R.start], ['Salary', R.incomeMonth], ['To NBD', -(R.nbdSend + Math.max(0, R.nbdLeft))], ...(R.partnerPaid ? [[`To ${lb.partner}`, -R.partnerPaid]] : []), ['To Revo via HSBC', -(R.hsbcTotal + Math.max(0, R.hsbcLeft))], ...(R.wioOut - R.partnerPaid ? [['Paid from WIO', -(R.wioOut - R.partnerPaid)]] : [])], R.wioAfter)});
   return st;
 }
 // The lines under a step, with the sum at the bottom
@@ -1128,6 +1233,10 @@ function setKey(k, val){
     if (parts[0] === 'etf' && parts[1] === 'years') val = Math.max(1, Math.min(40, Math.round(val || 1)));
     if (parts[0] === 'ratesAuto') val = !!val;
     if (parts[0] === 'partnerDirectFrom') val = val ? S.key : '';
+    // a pot starts this month, or next month once this month's transfers have begun
+    const startKey = () => { const m = S.months[S.key] || {}, d = m.done || {}; return d.usd || d.hsbc || d.nbd ? addMonths(S.key, 1) : S.key; };
+    if (parts[0] === 'servicePot') val = val ? startKey() : '';
+    if (parts[0] === 'surprise' && parts[1] === 'monthly' && +val > 0 && !(S.plan.surprise || {}).from) S.plan.surprise = {...(S.plan.surprise || {}), from:startKey()};
     if (parts[0] === 'ibkrHold') { S.plan.ibkrHold = {amt:+val || 0, cur:S.plan.etf.cur || 'AED'}; queueSave('plan'); cache(); return; }
     setPath(S.plan, parts, val); queueSave('plan');
   } else {
