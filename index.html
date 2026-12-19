@@ -105,7 +105,8 @@ label.row:focus-within{background:var(--accent-soft)}
 .unit{color:var(--muted);font-size:15px;flex:none}
 .vsub{font-size:13px;color:var(--muted);font-style:italic}
 .row.total{font-weight:600}
-@media (max-width:520px){.row.oo{flex-wrap:wrap}.row.oo .lab{flex:1 0 100%}.row.oo .v{margin-left:auto}}
+@media (max-width:520px){.row.oo{flex-wrap:wrap}.row.oo .lab{flex:1 0 100%}.row.oo .v{margin-left:auto;flex-basis:6em}}
+@media (max-width:360px){.row.oo .chip{padding:5px 7px;min-width:0;font-size:12.5px}.row.oo .del{margin-left:-2px}}
 .row.total .unit{font-weight:400}
 .row.link{color:var(--accent);cursor:pointer;justify-content:flex-start;appearance:none;border:0;background:none;width:100%;text-align:left;font-size:17px}
 .row.link:hover{background:var(--accent-soft)}
@@ -534,10 +535,21 @@ function monthIn(key){
     // what you typed as left in NBD includes the pot: only the rest pays this month's bills
     if (m.extraNbd != null) { svc.start = Math.min(svc.start, Math.max(0, +m.extraNbd)); extraNbd = +m.extraNbd - svc.start; }
   }
-  const out = {...m, extraNbd, extraRevo:m.extraRevo != null ? m.extraRevo : (c.revo || undefined), carried:c, sur, svc,
+  // a cost paid over several months: this month's part of each, then the parts still due from earlier months
+  const later = [];
+  for (let k = 1; k < 12; k++) { const pk = addMonths(key, -k);
+    ((S.months[pk] || {}).oneoffs || []).forEach((o, i) => { if ((+o.months || 1) > k && +o.amt) later.push({...spreadPart(o, k), from:pk, i}); }); }
+  const out = {...m, oneoffs:[...(m.oneoffs || []).map(o => spreadPart(o, 0)), ...later], extraNbd, extraRevo:m.extraRevo != null ? m.extraRevo : (c.revo || undefined), carried:c, sur, svc,
     direct:(from => !!from && key >= from)(m.frozen ? m.frozen.partnerDirectFrom : S.plan.partnerDirectFrom),
     round:(q => q.saveRoundFrom && key >= q.saveRoundFrom ? +q.saveRound || 0 : 0)(planFor(key))};
   memo.m.set(key, out); return out;
+}
+// Part k (0 = the month it was bought) of a cost paid over o.months months: whole dirhams, the last part takes the rest
+function spreadPart(o, k){
+  const n = Math.max(1, Math.round(+o.months || 1)), total = +o.amt || 0;
+  if (n === 1) return o;
+  const each = Math.round(total / n);
+  return {...o, name:`${o.name || 'Cost'} ${k + 1}/${n}`, amt:k < n - 1 ? each : total - each * (n - 1), total, n, part:k + 1, each};
 }
 // A pot at the start of a month is what it held at the end of the month before (empty in its first month)
 function potCarried(key, from, field){
@@ -660,6 +672,8 @@ function num(k, val, o = {}){
   return `<input class="${o.cls || 'val'}" size="${size}" id="${idOf(k)}" data-k="${k}" data-num inputmode="decimal" enterkeyhint="done"${o.empty ? ' data-empty' : ''}${o.scale ? ` data-scale="${o.scale}"` : ''} value="${esc(shown)}"${o.ph != null ? ` placeholder="${esc(o.ph)}"` : ''} aria-label="${esc(o.label || k)}" autocomplete="off">`;
 }
 const txt = (k, val, o = {}) => `<input class="txt" size="1" id="${idOf(k)}" data-k="${k}" enterkeyhint="done" value="${esc(val || '')}"${o.ph ? ` placeholder="${esc(o.ph)}"` : ''} aria-label="${esc(o.label || k)}" autocomplete="off">`;
+const SPREAD = [1, 2, 3, 4, 6, 12];
+const spreadChip = (i, o) => { const n = Math.max(1, +o.months || 1); return `<button type="button" class="chip" data-act="spread" data-k="m.oneoffs.${i}.months" data-n="${n}" aria-label="${n > 1 ? `Paid over ${n} months` : 'Paid at once'}. Tap to spread it over more months">${n > 1 ? n + ' mo' : 'Once'}</button>`; };
 const chip = (k, v, opts = ['NBD','REVO','WIO']) => `<button type="button" class="chip" data-act="cycle" data-k="${k}" data-opts="${opts.join(',')}" aria-label="Paid from ${esc(v)}. Tap to change">${esc(v)}</button>`;
 const seg = (k, v, opts, label) => `<div class="seg" role="group" aria-label="${esc(label)}">${opts.map(o => `<button type="button" data-act="seg" data-k="${k}" data-v="${o}" aria-pressed="${o === v}">${o}</button>`).join('')}</div>`;
 const sw = (k, on, label) => `<input type="checkbox" class="sw" id="${idOf(k)}" data-k="${k}"${on ? ' checked' : ''} aria-label="${esc(label)}">`;
@@ -801,7 +815,7 @@ function tipsFor(p, r, key){
     else if (over >= 300) tips.push(`Living costs ran about ${aed(over)} over the ${r0(living)} you set aside${span}, mostly from ${r.wioSpent - p.spendWio >= (r.revoSpent || 0) - p.spendRevo ? 'WIO' : 'Revo'}. Either raise it so the plan matches real life, or cut back there first.`);
   }
   const months = Object.keys(S.months).sort().filter(k => k <= addMonths(key, -1)).slice(-6);
-  const oneoffs = months.map(k => (S.months[k].oneoffs || []).reduce((t, o) => t + (+o.amt || 0), 0));
+  const oneoffs = months.map(k => monthIn(k).oneoffs.reduce((t, o) => t + (+o.amt || 0), 0));
   const ooAvg = oneoffs.reduce((a, b) => a + b, 0) / (oneoffs.length || 1), last = oneoffs[oneoffs.length - 1] || 0;
   if (last >= 500 && !(+(p.surprise || {}).monthly > 0)) tips.push(months.filter(k => (S.months[k].oneoffs || []).length).length > 1
     ? `${aed(last)} went on unexpected costs last month, about ${aed(ooAvg)} a month lately. Planning about ${r0(Math.ceil(ooAvg / 100) * 100)} a month for surprises keeps savings from dipping.`
@@ -843,9 +857,10 @@ function reviewCard(p, key){
 /* ---------- Month: what changed before salary ---------- */
 // Where one unexpected cost is paid from, and what gives way for it: this month worked out with and without it
 function oneoffNote(p, R, key, i){
-  const o = ((S.months[key] || {}).oneoffs || [])[i];
+  const mi = monthIn(key), o = mi.oneoffs[i];
   if (!o || !(+o.amt > 0)) return 'Type the amount, then tap the account it is paid from.';
-  const mi = monthIn(key), R0 = compute(p, {...mi, oneoffs:mi.oneoffs.filter((x, j) => j !== i)}, wioStart(key));
+  const spread = !o.n ? '' : o.from ? `Part ${o.part} of ${o.n}: ${r0(o.total)} from ${monthName(o.from)}. ` : `Paid over ${o.n} months: ${r0(o.amt)} now, then ${r0(o.each)} a month until ${monthName(addMonths(key, o.n - 1))}${o.total - o.each * (o.n - 1) !== o.each ? ` (the last part ${r0(o.total - o.each * (o.n - 1))})` : ''}. `;
+  const R0 = compute(p, {...mi, oneoffs:mi.oneoffs.filter((x, j) => j !== i)}, wioStart(key));
   const nbdSent = R.sentNbd != null, revoSent = R.sentHsbc != null;
   const how = o.bank === 'NBD' ? (R.nbdLeft <= -0.5 && R.nbdLeft < R0.nbdLeft - 0.5 ? 'Paid in NBD: send it with “WIO → NBD: send the rest”.' : nbdSent ? 'Paid from money already in NBD.' : 'Paid in NBD: added to the WIO → NBD transfer.')
     : o.bank === 'REVO' ? (R.hsbcLeft <= -0.5 && R.hsbcLeft < R0.hsbcLeft - 0.5 ? 'Paid in Revo: send it with “WIO → HSBC → Revo: send the rest”.' : revoSent ? 'Paid from the money already in Revo.' : 'Paid in Revo: added to the WIO → HSBC → Revo transfer.')
@@ -860,7 +875,7 @@ function oneoffNote(p, R, key, i){
   if (wio + swap < 0) room.push(`${r0(-(wio + swap))} back to WIO spending money, as IBKR goes in hundreds`);
   if (left > 0) room.push(`${r0(left)} that was left over in ${o.bank === 'NBD' ? 'NBD' : 'Revo'}`);
   if (left < 0) room.push(`${r0(-left)} stays in ${o.bank === 'NBD' ? 'NBD' : 'Revo'} for next month`);
-  return how + (room.length ? ` Room made by: ${room.join(', ')}.` : '') + (swap ? ` IBKR gets ${r0(swap)} less and WIO savings keep ${r0(swap)} more instead.` : '');
+  return spread + how + (room.length ? ` Room made by: ${room.join(', ')}.` : '') + (swap ? ` IBKR gets ${r0(swap)} less and WIO savings keep ${r0(swap)} more instead.` : '');
 }
 
 function viewMonth(p, R, key){
@@ -904,12 +919,13 @@ function viewMonth(p, R, key){
   }
   if (!ccDone && ccRow) bills += group('Other', ccRow);
   const oo = (m.oneoffs || []).map((o,i) => row(txt(`m.oneoffs.${i}.name`, o.name, {ph:'What was it?', label:'Unexpected cost'}),
-      num(`m.oneoffs.${i}.amt`, o.amt, {label:'Amount in AED'}), {unit:'AED', cls:'oo', cap:esc(oneoffNote(p, R, key, i)), end:chip(`m.oneoffs.${i}.bank`, o.bank) + del('del-oneoff', i, o.name || 'cost')})).join('');
+      num(`m.oneoffs.${i}.amt`, o.amt, {label:o.months > 1 ? 'Whole amount in AED' : 'Amount in AED'}), {unit:'AED', cls:'oo', cap:esc(oneoffNote(p, R, key, i)), end:spreadChip(i, o) + chip(`m.oneoffs.${i}.bank`, o.bank) + del('del-oneoff', i, o.name || 'cost')})).join('')
+    + monthIn(key).oneoffs.map((o, j) => o.from ? row(esc(o.name), r0(o.amt), {unit:'AED', cls:'oo', cap:esc(oneoffNote(p, R, key, j)), end:`<span class="chip" aria-label="Paid from ${esc(o.bank)}">${esc(o.bank)}</span>`}) : '').join('');
   return `
   ${group('Before salary', before, 'Type these just before salary day: they set this month’s transfers and show how last month went on Today.')}
   ${group('Unexpected costs', (R.surAdd || R.surStart ? row('Surprise pot in WIO', num('m.surprisePotNow', m.surprisePotNow, {empty:true, ph:r0(R.surStart), label:'Surprise pot before this salary'}), {tag:'label', unit:'AED',
       cap:`Before this salary. +${r0(R.surAdd)} this month${R.surUsed >= 0.5 ? `, ${r0(R.surUsed)} used` : ''}: ${r0(R.surEnd)} left after`}) : '') + oo + link('add-oneoff', 'Add an unexpected cost'),
-    `A repair, a gift or a fine. Tap the account to switch between NBD, Revo and WIO. Under each cost: where it is paid from and what makes room for it.${R.surAdd || R.surStart ? ' The surprise pot pays first, so savings and IBKR only move once it is empty.' : ''}`)}
+    `A repair, a gift or a fine. Tap Once to pay it over 2 to 12 months (later months get their part by themselves), and the account to switch between NBD, Revo and WIO. Under each cost: where it is paid from and what makes room for it.${R.surAdd || R.surStart ? ' The surprise pot pays first, so savings and IBKR only move once it is empty.' : ''}`)}
   ${bills}
   ${group('Note', row(txt('m.note', m.note, {ph:'What you did before salary', label:'Note for this month'}), null, {tag:'label'}))}`;
 }
@@ -918,7 +934,7 @@ function viewMonth(p, R, key){
 // A fixed amount set aside every month for the costs nobody plans
 function surpriseGroup(p){
   const sp = S.plan.surprise || {}, months = Object.keys(S.months).sort().slice(-6);
-  const seen = months.map(k => [k, (S.months[k].oneoffs || []).reduce((t, o) => t + (+o.amt || 0), 0)]).filter(([, v]) => v > 0);
+  const seen = months.map(k => [k, monthIn(k).oneoffs.reduce((t, o) => t + (+o.amt || 0), 0)]).filter(([, v]) => v > 0);
   const avg = seen.length ? seen.reduce((t, [, v]) => t + v, 0) / seen.length : 0;
   const hist = seen.length ? ` Unexpected costs so far: ${seen.map(([k, v]) => `${MONTHS[+k.slice(5) - 1].slice(0, 3)} ${r0(v)}`).join(', ')}${seen.length > 1 ? `, about ${r0(avg)} a month` : ''}.` : '';
   return group('Surprise pot', row('Set aside each month', num('p.surprise.monthly', +sp.monthly || 0, {label:'Set aside each month for surprises'}), {tag:'label', unit:'AED',
@@ -1098,7 +1114,7 @@ function chart(A, B, M){
 
 /* ---------- Settings: theme, and where your data lives ---------- */
 // Bump together with CACHE in sw.js on every release, so phones pick it up.
-const APP_VERSION = 16, APP_DATE = '5 Dec 2026';
+const APP_VERSION = 17, APP_DATE = '19 Dec 2026';
 const theme = () => { try { return localStorage.getItem('budget-theme') || 'auto'; } catch(e) { return 'auto'; } };
 function setTheme(v){
   try { if (v === 'auto') localStorage.removeItem('budget-theme'); else localStorage.setItem('budget-theme', v); } catch(e) {}
@@ -1301,6 +1317,7 @@ document.addEventListener('click', e => {
   const listEdit = (path, fn) => { freezePast(); fn(); queueSave(path); cache(); render(); };
   if (act === 'prev' || act === 'next') { S.key = addMonths(S.key, act === 'prev' ? -1 : 1); render(); return; }
   if (act === 'cycle') { const opts = b.dataset.opts.split(','); const cur = b.textContent.trim(); setKey(b.dataset.k, opts[(opts.indexOf(cur) + 1) % opts.length]); render(); return; }
+  if (act === 'spread') { const n = SPREAD[(SPREAD.indexOf(+b.dataset.n) + 1) % SPREAD.length]; setKey(b.dataset.k, n > 1 ? n : undefined); render(); return; }
   if (act === 'seg') { setKey(b.dataset.k, b.dataset.v); render(); return; }
   if (act === 'years') { setKey('p.etf.years', S.plan.etf.years + +b.dataset.d); render(); return; }
   if (act === 'add-sub') return listEdit('plan', () => S.plan.subs.push({id:'s' + Date.now().toString(36), name:'', amt:0, bank:'REVO'}));
