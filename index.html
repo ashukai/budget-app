@@ -224,6 +224,23 @@ details.more ul{margin:0;padding:0 16px 12px;list-style:none;font-size:15px;colo
 .mm-fig{display:flex;justify-content:space-between;gap:12px;font-size:14px;color:var(--muted)}
 .mm-fig b{color:var(--ink);font-variant-numeric:tabular-nums;font-weight:600}
 .mm .sum{margin:0 0 12px}
+.mm-sp{font-size:13px;color:var(--muted);text-align:right;margin-top:2px}
+.mm-fig b.acc{color:var(--accent)}
+.tagp{font-size:12px;font-style:normal;font-weight:600;color:var(--muted);background:var(--fill);border-radius:99px;padding:2px 8px;margin-left:8px}
+.kpi.acc{color:var(--accent)}
+.rc > summary,.how > summary{list-style:none;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:12px}
+.rc > summary::-webkit-details-marker,.how > summary::-webkit-details-marker{display:none}
+.rc summary > span{display:flex;flex-direction:column;gap:2px;min-width:0}
+.rc summary i{font-size:13px;color:var(--muted)}
+.rc > summary::after,.how > summary::after{content:"›";color:var(--faint);font-size:20px;line-height:1}
+.rc[open] > summary::after,.how[open] > summary::after{transform:rotate(90deg)}
+.rc summary i.warn{color:var(--warn)}
+.guess{font-size:15px;color:var(--warn);margin-top:10px;line-height:1.35}
+.guess b{font-variant-numeric:tabular-nums}
+.guess i{display:block;font-size:13px;color:var(--muted)}
+.how .cap{margin-top:8px}
+.how{border-top:.5px solid var(--hair);margin-top:12px;padding-top:12px}
+.how > summary{font-size:15px;color:var(--muted)}
 .sl.tot.sp b{color:var(--ink)}
 .sl.tot i{font-weight:400}
 .yr{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:14px;color:var(--muted);margin:4px 0 6px}
@@ -231,6 +248,7 @@ details.more ul{margin:0;padding:0 16px 12px;list-style:none;font-size:15px;colo
 .legend{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 18px}
 .legend div{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--muted);min-width:0}
 .legend b{margin-left:auto;color:var(--ink);font-variant-numeric:tabular-nums;font-weight:600}
+@media (max-width:359px){ .legend{gap:8px 12px} .legend div{gap:5px;font-size:13px} }
 .dot{width:10px;height:10px;border-radius:3px;flex:none}
 .acc{color:var(--accent)}
 .lines{display:flex;gap:16px;font-size:13px;color:var(--muted);margin:14px 0 6px}
@@ -360,7 +378,7 @@ function parseNum(raw){
 /* ---------- state ---------- */
 const today = new Date();
 const thisKey = (() => { const d = today.getDate() >= 15 ? today : new Date(today.getFullYear(), today.getMonth()-1, 1); return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0'); })();
-const S = { plan: clone(DEFAULT_PLAN), months: {}, key: thisKey, sync: 'local', copyText: '', view: 'today', fx: null };
+const S = { plan: clone(DEFAULT_PLAN), months: {}, key: thisKey, sync: 'local', copyText: '', view: 'today', fx: null, open: {} };
 try { S.fx = JSON.parse(localStorage.getItem('budget-fx') || 'null'); } catch(e) {}
 try { const v = (location.hash || '').slice(1) || localStorage.getItem('budget-savings-view'); if (['today','month','budget','grow','sync'].includes(v)) S.view = v; } catch(e) {}
 
@@ -719,29 +737,21 @@ function viewToday(p, R, key){
     ...steps.map((s,i) => `${i+1}. ${s.t}${s.a ? ': ' + s.a : ''}${done[s.id] ? ' ✓' : ''}`),
     `Already paid: ${R.rows.filter(r => r.paid).map(r => r.name).join(', ') || 'nothing'}. Extra in Revo ${r0(R.extraRevo)}, in NBD ${r0(R.extraNbd)}.`,
     R.oneoffs.length ? `Unexpected costs: ${R.oneoffs.map(o => `${o.name || 'Cost'} ${r0(o.amt)} (${o.bank})`).join(', ')}` : '',
-    `WIO savings before salary ${aed(R.start)}, after ${aed(R.wioSav)}. Saved this month ${aed(R.saveThis)}.`,
+    `WIO savings before salary ${aed(R.start)}, after ${aed(R.wioSav)}. Saving ${aed(R.saveThis)}: ${r0(R.toIbkr)} to IBKR, ${r0(R.saveThis - R.toIbkr)} to WIO.`,
     m.note ? `Note: ${m.note}` : ''
   ].filter(Boolean).join('\n');
 
-  return `
-  ${reviewCard(p, key)}
-  <div class="card">
-    <label class="hero-l" for="${idOf('m.salaryUsd')}">Salary this month</label>
+  const salIn = `    <label class="hero-l" for="${idOf('m.salaryUsd')}">Salary this month</label>
     <div class="hero-in">${num('m.salaryUsd', m.salaryUsd, {cls:'big', empty:true, ph:r0(p.salaryUsd), label:'Salary this month in USD'})}<span>USD</span></div>
     <p class="hero-sub">= ${aed(R.midAed)} at the market rate<i>${diff ? `${diff > 0 ? '+' : '−'}${usd(Math.abs(diff))} compared with the usual ${r0(p.salaryUsd)}` : 'The usual amount. Tap the number if this month is different.'}</i></p>
     <label class="recv"><span>Received in WIO</span><span class="vl">${num('m.aedReceived', m.aedReceived, {empty:true, ph:r0(R.incomeMonth), label:'AED received in WIO'})}<span class="unit">AED</span></span></label>
     <p class="cap">${R.fxLoss >= 0.5 ? `${R.received ? 'Exchange cost' : 'Expected exchange cost'}: ${aed(R.fxLoss)} (${nf2.format(R.fxLoss / R.midAed * 100)} %)${R.received ? '' : '. Type what arrived to see the real one.'}` : R.received ? 'No exchange cost this time.' : 'Type what arrived after the exchange to see what WIO kept.'}</p>
-  </div>
-
-  ${monthCard(p, R)}
-
-  <div class="card">
-    <div class="goal-top"><span>WIO savings after salary</span><b>${r0(R.wioSav)} <small>/ ${r0(p.wioGoal)} AED</small></b></div>
-    <div class="track" aria-hidden="true"><i style="width:${goalPct}%"></i></div>
-    <p class="cap">${aed(R.saveThis)} saved this month. A normal month saves ${aed(R.save)}.${p.wioGoal - R.wioSav > 0 ? ` ${aed(p.wioGoal - R.wioSav)} to go.` : ' Goal reached.'}${R.surEnd >= 0.5 ? ` The surprise pot, ${aed(R.surEnd)}, is kept apart.` : ''}</p>
-  </div>
-
-  ${live.length && nDone === live.length ? `<div class="alldone"><b aria-hidden="true">✓</b><div>All done for ${MONTHS[+key.slice(5) - 1]}<span>${aed(R.wioSav)} saved in WIO${R.toIbkr ? ` and ${aed(R.toIbkr)} on its way to IBKR` : ''}. Nothing else to move.</span></div></div>` : ''}
+`;
+  const sal = R.received ? `<details class="card rc"${isOpen('salary')}><summary><span><b>Salary ${aed(R.incomeMonth)}</b><i>${usd(R.salaryUsd)} · tap to change</i></span></summary><div style="margin-top:12px">${salIn}</div></details>` : `<div class="card">${salIn}</div>`;
+  return `
+  ${R.received ? monthCard(p, R) + sal : sal + monthCard(p, R)}
+  ${reviewCard(p, key)}
+  ${live.length && nDone === live.length ? `<div class="alldone"><b aria-hidden="true">✓</b><div>All done for ${MONTHS[+key.slice(5) - 1]}<span>${(S.months[addMonths(key, 1)] || {}).wioNow != null ? 'Every transfer was made.' : `${R.toIbkr ? `${aed(R.toIbkr)} sent to IBKR, ` : ''}WIO savings at ${aed(R.wioSav)}. Nothing else to move.`}</span></div></div>` : ''}
   <div class="progress"><span>${nDone} of ${live.length} done</span><div class="track" aria-hidden="true"><i style="width:${live.length ? nDone / live.length * 100 : 0}%"></i></div></div>
   <ol class="steps">
     ${steps.map((s,i) => { const d = !!done[s.id];
@@ -768,26 +778,59 @@ function monthCard(p, R){
   const kept = R.petty - R.savePetty; if (Math.abs(kept) >= 1) why.push(`${kept > 0 ? '−' : '+'}${r0(Math.abs(kept))} rounding`);
   const other = R.saveThis - R.save - R.paidBefore - already - salaryDiff + R.leftOver + kept;   // unexpected costs the pot paid are not in here
   if (Math.abs(other) >= 1) why.push(`${other > 0 ? '+' : '−'}${r0(Math.abs(other))} bills ${other > 0 ? 'lower' : 'higher'} than usual`);
+  const x = savedIn(S.key), {pot} = x, name = MONTHS[+S.key.slice(5) - 1], gap = x.saved - x.planned;
+  const u = x.real ? null : usualOver(p, S.key), guess = u ? Math.round((x.saved - u.v) / 100) * 100 : 0;
   return `
   <div class="card">
-    <div class="hero-l">This month</div>
-    <div class="sum">
-      ${line('Salary', '+' + r0(R.incomeMonth), R.fxLoss >= 0.5 ? `${usd(R.salaryUsd)} · ${r0(R.fxLoss)} ${R.received ? 'lost' : 'expected'} to the exchange` : '')}
-      <details class="sd2"><summary>${line('Costs due this month', '−' + r0(R.costsDue), 'Tap to see them all' + (R.paidRows.length ? ` · ${R.paidRows.map(r => esc(r.name)).join(', ')} already paid` : ''))}</summary><div class="clist">${costList}</div></details>
-      ${line('Living money for the month', '−' + r0(living + R.petty), `${r0(p.spendRevo)} in Revo · ${r0(p.spendWio + R.petty)} in WIO${R.petty >= 0.5 ? `, ${r0(R.petty)} of it rounded off savings` : ''}`)}
-      ${R.surAdd ? line('Set aside for surprises', '−' + r0(R.surAdd), `Kept in WIO · the pot holds ${r0(R.surEnd)} after this month`) : ''}
-      ${R.surUsed >= 0.5 ? line('Unexpected costs paid from the pot', '+' + r0(R.surUsed), `${r0(R.ooTotal)} of unexpected costs are in the costs above`) : ''}
-      ${Math.abs(feeEtc) >= 0.5 ? line('HSBC fee and rounding', (feeEtc > 0 ? '−' : '+') + r0(Math.abs(feeEtc))) : ''}
+    <div class="hero-l hl">${x.real ? 'Saved' : 'Saving'} in ${name}<span class="tagp">${x.real ? 'real' : 'plan'}</span></div>
+    <div class="kpi acc">${aed(x.saved)}</div>
+    <div class="sum">${splitRows(x, line)}</div>
+    ${x.to < p.wioGoal - 0.5 ? `<div class="track" aria-hidden="true"><i style="width:${Math.max(0, Math.min(100, x.to / p.wioGoal * 100))}%"></i></div>` : ''}
+    <p class="cap"${x.to < p.wioGoal - 0.5 ? '' : ' style="margin-top:4px"'}>${x.to >= p.wioGoal - 0.5 ? `WIO goal reached.` : `${aed(p.wioGoal - x.to)} to the WIO goal of ${r0(p.wioGoal)}.`}${R.surEnd >= 0.5 ? ` The surprise pot, ${r0(R.surEnd)}, is kept apart.` : ''}</p>
+    ${u && u.v >= 300 ? `<p class="guess">More likely about <b>${aed(guess)}</b><i>WIO living costs ran ${r0(u.v)} over what you set aside, on average over ${u.n} months.</i></p>` : ''}
+    <details class="how"${isOpen('how')}><summary>How it’s worked out</summary><div class="sum">
+      ${line('Salary', '+' + r0(R.incomeMonth))}
       ${already ? line('Already in Revo and NBD', '+' + r0(already)) : ''}
-      ${R.leftOver >= 0.5 ? line('Left over in NBD and Revo', '−' + r0(R.leftOver), 'Sent but not needed; counts as already there next month') : ''}
-      ${line('Saved this month', aed(R.saveThis), '', 'tot')}
-    </div>
-    <p class="cap">A normal month saves ${aed(N.save)}.${why.length ? ' This month: ' + why.join(' · ') + '.' : ''}</p>
+      <details class="sd2"${isOpen('costs')}><summary>${line('Costs due this month', '−' + r0(R.costsDue), R.ooTotal ? `${r0(R.ooTotal)} of it unexpected` : '')}</summary><div class="clist">${costList}</div></details>
+      ${line('Living money', '−' + r0(living + R.petty), `${r0(p.spendRevo)} in Revo · ${r0(p.spendWio + R.petty)} in WIO`)}
+      ${Math.abs(feeEtc) >= 0.5 ? line('HSBC fee and rounding', (feeEtc > 0 ? '−' : '+') + r0(Math.abs(feeEtc))) : ''}
+      ${Math.abs(pot) >= 0.5 ? line(pot > 0 ? 'Stays in the surprise pot' : 'Taken from the surprise pot', (pot > 0 ? '−' : '+') + r0(Math.abs(pot))) : ''}
+      ${R.leftOver >= 0.5 ? line('Left over for next month', '−' + r0(R.leftOver)) : ''}
+      ${x.real && Math.abs(gap) >= 0.5 ? line(gap < 0 ? 'Less than planned in the end' : 'More than planned in the end', (gap < 0 ? '−' : '+') + r0(Math.abs(gap)), 'From what was left before the next salary') : ''}
+      ${line('Saved', aed(x.saved), '', 'tot')}
+    </div><p class="cap">A normal month saves ${aed(N.save)}.${why.length ? ` ${name}: ${why.join(' · ')}.` : ''}</p></details>
   </div>`;
 }
 
 // How last month went: the balances you typed before this salary against what the plan expected.
 // Money still in WIO above the plan's savings, or still in Revo, is living money you didn't spend.
+function ibkrOf(key, R){
+  const n = S.months[addMonths(key, 1)] || {}, m = S.months[key] || {};
+  if (n.ibkrSent != null) return {v:+n.ibkrSent || 0, known:true};
+  if ((m.done || {}).ibkr) return {v:(m.sent || {}).ibkr != null ? +m.sent.ibkr || 0 : R.toIbkr, known:true, ticked:true};
+  return {v:0, known:false};
+}
+function savedIn(key){
+  const q = planFor(key), mi = monthIn(key), R = compute(q, mi, wioStart(key)), nk = addMonths(key, 1), n = S.months[nk] || {};
+  const from = R.start - R.surStart, plan = {ibkr:R.toIbkr, wio:R.wioSav - from, to:R.wioSav};
+  const real = n.wioNow != null, out = {key, q, R, from, real, plan, planned:R.saveThis, had:R.extraNbd + R.extraRevo};
+  if (real) { const b = ibkrOf(key, R), nx = monthIn(nk);
+    Object.assign(out, {ibkr:b.v, sent:b, to:n.wioNow - R.surEnd, left:(+nx.extraRevo || 0) + (+nx.extraNbd || 0) - out.had}); }
+  else Object.assign(out, plan, {left:R.leftOver - out.had});
+  out.wio = out.to - from; out.saved = out.ibkr + out.wio; out.pot = R.surAdd - R.surUsed;
+  out.spent = R.incomeMonth - out.saved - out.pot - out.left;   // left: change in what waits in Revo and NBD
+  out.living = q.spendRevo + q.spendWio + R.petty;
+  out.fee = R.incomeMonth - R.costsDue - out.living + out.had - R.leftOver - R.saveThis - out.pot;   // HSBC fee, whole dirhams included
+  return out;
+}
+// WIO living money used above (or below) what was set aside, on average over the last real months before this one
+function usualOver(p, key){
+  const h = [];
+  for (let k = 0; k < 12 && h.length < 3; k++) { const x = reviewPrev(p, addMonths(key, -k)); if (x && !x.waiting) h.push(x.wioSpent - x.spendWio); }
+  return h.length > 1 ? {n:h.length, v:h.reduce((a, b) => a + b, 0) / h.length} : null;
+}
+const isOpen = id => ` data-o="${id}"${(S.open || {})[id] ? ' open' : ''}`;   // a part you opened stays open when the screen is drawn again
+const splitRows = (x, line) => line(x.real ? 'Sent to IBKR' : 'To IBKR', r0(x.ibkr), x.real && x.sent.ticked ? 'As ticked on salary day. Sent more since? Type the total in Month' : '') + line(x.real ? 'Added to WIO savings' : 'To WIO savings', (x.wio < 0 ? '−' : '') + r0(Math.abs(x.wio)), `${r0(x.from)} → ${r0(x.to)}`);
 function reviewPrev(p, key){
   const prevKey = addMonths(key, -1);
   if (!S.months[prevKey]) return null;
@@ -796,14 +839,14 @@ function reviewPrev(p, key){
   const r = {prevKey, plannedSave:P.saveThis, spendWio:q.spendWio + P.petty, spendRevo:q.spendRevo};
   if (m.wioNow == null) return {...r, waiting:true};
   const c = carryIn(key);
-  r.ibkr = +m.ibkrSent || 0;
+  const sentIb = ibkrOf(prevKey, P); r.ibkr = sentIb.v;
   // what you sent to IBKR includes the payday transfer, which the plan already took out of WIO
-  const more = r.ibkr ? Math.max(0, r.ibkr - P.toIbkr) : 0, less = r.ibkr ? Math.max(0, P.toIbkr - r.ibkr) : 0;
+  const more = Math.max(0, r.ibkr - P.toIbkr), less = sentIb.known ? Math.max(0, P.toIbkr - r.ibkr) : 0;
   r.wioExtra = m.wioNow + more - P.wioSav - P.surEnd;   // above the plan's savings (and the surprise pot) = WIO living money not spent
   r.wioSpent = r.spendWio - r.wioExtra;
   if (m.extraRevo != null) { r.revoLeft = m.extraRevo - c.revo - less; r.revoSpent = q.spendRevo - r.revoLeft; }
   if (m.extraNbd != null) { const v = monthIn(key).svc; r.nbdLeft = m.extraNbd - c.nbd - (v ? v.start : 0); }   // bills money not used (the service-fee pot is kept)
-  r.saved = P.saveThis + r.wioExtra + (r.revoLeft || 0) + (r.nbdLeft || 0);
+  r.saved = savedIn(prevKey).saved;
   return r;
 }
 // Plain-arithmetic tips from your own numbers, most valuable first
@@ -834,28 +877,23 @@ function reviewCard(p, key){
   const name = MONTHS[+r.prevKey.slice(5) - 1];
   if (r.waiting) return `<button type="button" class="banner tap" data-view="month"><b>How did ${name} go?</b><span>Just before this salary, type what’s left in WIO, Revo and NBD, and anything you sent to IBKR, in Month. You’ll get a short recap and tips.</span></button>`;
   const line = (label, v, cap, cls) => `<div class="sl ${cls || ''}"><span>${label}${cap ? `<i>${cap}</i>` : ''}</span><b>${v}</b></div>`;
-  const spent = (v, budget) => v < 0 ? `none of ${r0(budget)}` : `${r0(v)} of ${r0(budget)}`;
-  const known = r.revoSpent != null;
-  const budget = r.spendWio + (known ? r.spendRevo : 0);
-  const used = Math.max(0, r.wioSpent) + (known ? Math.max(0, r.revoSpent) : 0);
-  const d = budget - used;
-  const verdict = Math.abs(d) < 50 ? ['ok', `Right on plan: you spent about what you set aside${known ? '' : ' in WIO'}.`]
-    : d > 0 ? ['good', `You spent about ${aed(d)} less than planned${known ? '' : ' from WIO'}. That’s extra savings.`]
-    : ['over', `You spent about ${aed(-d)} more than planned${known ? '' : ' from WIO'}. It came out of your savings.`];
-  const tips = tipsFor(p, r, key);
+  const tips = tipsFor(p, r, key), x = savedIn(r.prevKey), gap = x.saved - x.planned, sgn = v => (v < 0 ? '−' : '+') + r0(Math.abs(v));
+  const nx = monthIn(key), waits = [['Revo', nx.extraRevo], ['NBD', nx.extraNbd]].filter(([, v]) => +v >= 1).map(([b, v]) => `${r0(v)} in ${b}`);
+  const over = r.wioSpent - r.spendWio, ib = x.ibkr - x.plan.ibkr;
   return `
-  <div class="card">
-    <div class="hero-l">How ${name} went</div>
+  <details class="card rc"${isOpen('recap')}><summary><span><b>${name}: saved ${aed(x.saved)}</b><i${gap <= -50 ? ' class="warn"' : ''}>${Math.abs(gap) < 50 ? 'As planned' : `${r0(Math.abs(gap))} ${gap < 0 ? 'less' : 'more'} than planned`}</i></span></summary>
     <div class="sum">
-      ${line('WIO living money spent', spent(r.wioSpent, r.spendWio), r.wioSpent < 0 ? `${aed(-r.wioSpent)} more in WIO than expected. Did money come in from elsewhere?` : '')}
-      ${line('Revo living money spent', known ? spent(r.revoSpent, r.spendRevo) : '–', known ? `${aed(Math.max(0, r.revoLeft))} still in Revo` : 'Type what’s left in Revo in Month to see this')}
-      ${r.nbdLeft != null ? line('Bills money left in NBD', r0(Math.max(0, r.nbdLeft)), r.nbdLeft >= 1 ? 'Bills came in lower than planned; it’s used for this month’s bills' : r.nbdLeft <= -1 ? `${aed(-r.nbdLeft)} less than expected: a bill was higher, or NBD paid something else` : 'Exactly as planned') : ''}
-      ${r.ibkr ? line('Sent to IBKR', '+' + r0(r.ibkr), 'Saved, not spent. Update the balance in Grow') : ''}
-      ${line(`Saved in ${name}`, '≈ ' + aed(r.saved), `The plan said ${aed(r.plannedSave)}`, 'tot')}
+      ${splitRows(x, line)}
+      ${line('Saved in ' + name, aed(x.saved), 'Real, from what was left', 'tot')}
     </div>
-    <p class="verdict ${verdict[0]}">${verdict[1]}</p>
+    ${Math.abs(gap) >= 50 ? `<div class="tips-h" style="margin-top:14px">Why not the planned ${r0(x.planned)}</div>
+    <div class="sum">
+      ${Math.abs(over) >= 0.5 ? line('WIO living money', sgn(-over), r.wioSpent < 0 ? `${aed(-r.wioSpent)} more in WIO than expected. Did money come in from elsewhere?` : `Spent ${r0(r.wioSpent)}, planned ${r0(r.spendWio)}`) : ''}
+      ${ib <= -0.5 ? line('IBKR', sgn(ib), x.sent.known ? `Sent ${r0(x.ibkr)}, planned ${r0(x.plan.ibkr)}` : `Nothing typed or ticked as sent, planned ${r0(x.plan.ibkr)}`) : ''}
+    </div>` : ''}
+    ${waits.length ? `<p class="cap" style="margin-top:8px">${waits.join(' and ')} was left over. It is used this month, so it counts in this month’s saving, not in ${name}’s.</p>` : ''}
     ${tips.length ? `<div class="tips"><div class="tips-h">Tips</div><ul>${tips.map(t => `<li>${t}</li>`).join('')}</ul></div>` : ''}
-  </div>`;
+  </details>`;
 }
 
 /* ---------- Month: what changed before salary ---------- */
@@ -890,7 +928,7 @@ function viewMonth(p, R, key){
     row('Left in WIO right now', num('m.wioNow', m.wioNow, {empty:true, ph:r0(R.start), label:'Left in WIO right now'}), {tag:'label', unit:'AED', cap:'Everything in WIO before this salary'}),
     row('Left in Revo right now', num('m.extraRevo', m.extraRevo, {empty:true, ph:r0(carry.revo), label:'Left in Revo right now'}), {tag:'label', unit:'AED', cap:carry.revo && m.extraRevo == null ? `${r0(carry.revo)} left over from ${monthName(carry.from)}'s transfer` : 'Used first for this month, so less is sent'}),
     row('Left in NBD right now', num('m.extraNbd', m.extraNbd, {empty:true, ph:r0(carry.nbd + (R.svc ? R.svc.start : 0)), label:'Left in NBD right now'}), {tag:'label', unit:'AED', cap:(carry.nbd && m.extraNbd == null ? `${r0(carry.nbd)} left over from ${monthName(carry.from)}'s transfer` : 'Used first for this month, so less is sent') + (R.svc && R.svc.start >= 0.5 ? `. ${r0(R.svc.start)} of it is the service-fee pot and stays` : '')}),
-    row('Sent to IBKR since last salary', num('m.ibkrSent', m.ibkrSent, {empty:true, ph:'0', label:'Sent to IBKR since last salary'}), {tag:'label', unit:'AED', cap:'Everything, the payday transfer included. Counted as saved'})
+    row('Sent to IBKR since last salary', num('m.ibkrSent', m.ibkrSent, {empty:true, ph:r0(ibkrOf(addMonths(key, -1), compute(planFor(addMonths(key, -1)), monthIn(addMonths(key, -1)), wioStart(addMonths(key, -1)))).v), label:'Sent to IBKR since last salary'}), {tag:'label', unit:'AED', cap:'Everything, the payday transfer included. Counted as saved'})
   ].join('');
   // one row per bill: this month's amount where it changes, a switch where it may already be paid
   const billRow = r => {
@@ -1017,37 +1055,32 @@ function monthByMonth(p, key){
   if (!keys.length) return '';
   const L = (label, v, cap, cls) => `<div class="sl ${cls || ''}"><span>${label}${cap ? `<i>${cap}</i>` : ''}</span><b>${v}</b></div>`;
   const sg = v => (v < -0.5 ? '−' : '') + r0(Math.abs(v));
-  const yr = key.slice(0, 4), Y = {n:0, inc:0, spent:0, saved:0, pot:0, oo:0};
+  const yr = key.slice(0, 4), Y = {n:0, plan:0, inc:0, spent:0, saved:0, pot:0, oo:0};
   const months = keys.map(k => {
-    const q = planFor(k), R = compute(q, monthIn(k), wioStart(k));
-    const rv = S.months[addMonths(k, 1)] ? reviewPrev(q, addMonths(k, 1)) : null, real = !!rv && !rv.waiting;
-    const notSpent = real ? rv.saved - R.saveThis : 0;
-    const saved = R.saveThis + notSpent, pot = R.surAdd - R.surUsed, spent = R.incomeMonth - saved - pot;
-    const living = q.spendRevo + q.spendWio + R.petty, already = R.extraNbd + R.extraRevo;
-    const fee = R.incomeMonth - R.costsDue - living + already - R.leftOver - R.saveThis - pot;
-    if (k.startsWith(yr)) { Y.n++; Y.inc += R.incomeMonth; Y.spent += spent; Y.saved += saved; Y.pot += pot; Y.oo += R.ooTotal; }
+    const x = savedIn(k), {q, R, real, saved, pot, spent} = x;
+    const {living, fee} = x, notSpent = R.costsDue + living + fee - spent;
+    if (k.startsWith(yr)) { Y.n++; Y.inc += R.incomeMonth; Y.spent += spent; Y.saved += saved; Y.pot += pot; Y.oo += R.ooTotal; if (!real) Y.plan++; }
     const w = v => Math.max(0, Math.min(100, v / R.incomeMonth * 100)).toFixed(1);
-    const pct = R.incomeMonth ? Math.round(saved / R.incomeMonth * 100) : 0;
-    return `<details class="mm"><summary>
-      <div class="mm-top">${monthName(k)}<span>${real ? '' : 'planned · '}${pct} % saved</span></div>
+    return `<details class="mm"${isOpen('mm' + k)}><summary>
+      <div class="mm-top">${monthName(k)}<span><em class="tagp">${real ? 'real' : 'plan'}</em></span></div>
       <div class="split" aria-hidden="true"><i style="width:${w(saved)}%;background:var(--accent)"></i><i style="width:${w(pot)}%;background:var(--accent);opacity:.35"></i><i style="width:${w(spent)}%;background:var(--ink);opacity:.5"></i></div>
       <div class="mm-fig"><span>Salary <b>${r0(R.incomeMonth)}</b></span><span>Spent <b>${sg(spent)}</b></span><span>Saved <b class="acc">${sg(saved)}</b></span></div>
+      <div class="mm-sp">${r0(x.ibkr)} to IBKR ${x.wio < -0.5 ? '−' : '+'} ${r0(Math.abs(x.wio))} ${x.wio < -0.5 ? 'taken from' : 'to'} WIO</div>
     </summary><div class="sum">
       ${L('Bills and fixed costs', r0(R.costsDue - R.ooTotal), 'Loans, rent, bills, subscriptions, credit card')}
       ${R.ooTotal >= 0.5 ? L('Unexpected costs', r0(R.ooTotal), R.surUsed >= 0.5 ? `${r0(R.surUsed)} of it paid from the surprise pot` : '') : ''}
       ${L('Living money', r0(living), `${r0(q.spendRevo)} in Revo · ${r0(q.spendWio + R.petty)} in WIO`)}
       ${Math.abs(fee) >= 0.5 ? L('HSBC fee and rounding', sg(fee)) : ''}
-      ${already >= 0.5 ? L('Already in NBD and Revo', '−' + r0(already), 'Left from the month before, so less was sent') : ''}
-      ${R.leftOver >= 0.5 ? L('Sent ahead for next month', r0(R.leftOver)) : ''}
-      ${real && Math.abs(notSpent) >= 0.5 ? L(notSpent > 0 ? 'Not spent after all' : 'Spent more than planned', notSpent > 0 ? '−' + r0(notSpent) : r0(-notSpent), 'From what was left before the next salary') : ''}
+      ${Math.abs(notSpent) >= 1 ? L(notSpent > 0 ? 'Not spent after all' : 'Spent more than planned', notSpent > 0 ? '−' + r0(notSpent) : r0(-notSpent)) : ''}
       ${L('Spent', sg(spent), '', 'tot sp')}
       ${Math.abs(pot) >= 0.5 ? L(pot > 0 ? 'Into the surprise pot' : 'Taken from the surprise pot', r0(Math.abs(pot)), `${r0(R.surEnd)} in the pot after this month`) : ''}
-      ${L('Saved', sg(saved), real ? 'Real: from what was left before the next salary' : 'Planned: becomes real once you type what is left before the next salary', 'tot')}
+      ${Math.abs(x.left) >= 0.5 ? L(x.left > 0 ? 'Left waiting in Revo and NBD' : 'Used from Revo and NBD', (x.left > 0 ? '' : '−') + r0(Math.abs(x.left))) : ''}
+      ${L('Saved', sg(saved), real ? 'Real: from what was left before the next salary' : 'Plan: becomes real when you type what is left before the next salary', 'tot')}
     </div></details>`;
   }).join('');
-  const yrLine = Y.n > 1 ? `<div class="yr"><span>${yr}, ${Y.n} months:</span><span>salary <b>${r0(Y.inc)}</b></span><span>spent <b>${sg(Y.spent)}</b></span><span>saved <b class="acc">${sg(Y.saved)}</b></span>${Y.oo >= 0.5 ? `<span>unexpected <b>${r0(Y.oo)}</b></span>` : ''}</div>` : '';
+  const yrLine = Y.n > 1 ? `<div class="yr"><span>${yr}, ${Y.n} months${Y.plan ? `, ${Y.plan} of them planned` : ''}:</span><span>salary <b>${r0(Y.inc)}</b></span><span>spent <b>${sg(Y.spent)}</b></span><span>saved <b class="acc">${sg(Y.saved)}</b></span>${Y.oo >= 0.5 ? `<span>unexpected <b>${r0(Y.oo)}</b></span>` : ''}</div>` : '';
   return `<section class="group"><h2 class="g-title">Month by month</h2><div class="card">${yrLine}${months}</div>
-    <p class="g-foot">Salary is what landed in WIO. Spent is everything that left, living money included. Saved is what stayed in WIO savings or went to IBKR. Tap a month for the details.</p></section>`;
+    <p class="g-foot">Salary is what landed in WIO. Spent is everything that left, living money included. Saved is what went to IBKR plus what WIO savings grew by. Money still waiting in Revo or NBD counts in the month that uses it. Tap a month for the details.</p></section>`;
 }
 function viewGrow(p, R, key){
   const M = etfMoney(p), i = mRate(p), n = p.etf.years * 12;
@@ -1118,7 +1151,7 @@ function chart(A, B, M){
 
 /* ---------- Settings: theme, and where your data lives ---------- */
 // Bump together with CACHE in sw.js on every release, so phones pick it up.
-const APP_VERSION = 18, APP_DATE = '19 Dec 2026';
+const APP_VERSION = 19, APP_DATE = '21 Dec 2026';
 const theme = () => { try { return localStorage.getItem('budget-theme') || 'auto'; } catch(e) { return 'auto'; } };
 function setTheme(v){
   try { if (v === 'auto') localStorage.removeItem('budget-theme'); else localStorage.setItem('budget-theme', v); } catch(e) {}
@@ -1522,6 +1555,7 @@ document.addEventListener('change', e => {
     }).catch(() => alert('That file is not a Budget + Savings copy.'));
   }
 });
+document.addEventListener('toggle', e => { const o = e.target.dataset && e.target.dataset.o; if (o && e.target.isConnected) S.open[o] = e.target.open; }, true);
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-act]'); if (!b) return;
   const act = b.dataset.act;
