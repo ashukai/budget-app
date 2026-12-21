@@ -183,21 +183,44 @@ details.sd2[open] .sl b::after{content:" ⌄"}
 .progress{display:flex;align-items:center;gap:12px;font-size:15px;font-weight:600;color:var(--muted);margin:0 4px -10px}
 .progress .track{flex:1;margin:0}
 ol.steps{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
-ol.steps label{position:relative;display:grid;grid-template-columns:36px minmax(0,1fr) auto;gap:0 12px;align-items:center;background:var(--card);border-radius:14px;padding:14px;cursor:pointer;-webkit-tap-highlight-color:transparent}
-ol.steps input:not(.sent){position:absolute;opacity:0;width:1px;height:1px;pointer-events:none}
+ol.steps .sc{background:var(--card);border-radius:14px}
+.sc > label{position:relative;display:grid;grid-template-columns:36px minmax(0,1fr) auto;gap:0 12px;align-items:center;padding:14px;cursor:pointer;-webkit-tap-highlight-color:transparent}
+ol.steps input[type=checkbox]{position:absolute;opacity:0;width:1px;height:1px;pointer-events:none}
 .box{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;border:2px solid var(--accent);color:var(--accent);font-weight:700;font-size:16px;font-family:var(--num)}
 ol.steps input:focus-visible + .box{outline:3px solid var(--accent);outline-offset:3px}
 .st{font-weight:600;font-size:17px;line-height:1.25;min-width:0}
 .sd{display:block;font-weight:400;font-style:italic;font-size:13.5px;color:var(--muted);margin-top:3px;line-height:1.35}
 .sa{font-family:var(--num);font-weight:700;font-size:17px;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
-.next label{box-shadow:0 0 0 2px var(--accent)}
+.next .sc{box-shadow:0 0 0 2px var(--accent)}
 .pill{display:inline-block;margin-left:7px;padding:1px 7px;border-radius:99px;background:var(--accent);color:var(--accent-ink);font-size:11.5px;font-weight:700;vertical-align:2px}
-.done label,.skip label{background:transparent;box-shadow:0 0 0 1px var(--hair)}
+.done .sc,.skip .sc{background:transparent;box-shadow:0 0 0 1px var(--hair)}
 .done .box{background:var(--accent);color:var(--accent-ink);font-size:19px}
 .done .st,.done .sa{color:var(--muted);text-decoration:line-through;text-decoration-color:var(--faint)}
 input.sent{appearance:none;-webkit-appearance:none;border:0;border-bottom:1px dashed var(--faint);border-radius:0;background:none;font:inherit;color:inherit;text-decoration:inherit;text-align:right;width:auto;max-width:6.5em;padding:6px 0;margin:-6px 0;outline:none}
 .done input.sent:focus{color:var(--accent);text-decoration:none}
-.skip label{cursor:default}
+.skip .sc > label{cursor:default}
+.tks{padding:0 14px 8px 62px;margin-top:-4px}
+.tk{display:flex;align-items:center;gap:10px;border-top:.5px solid var(--hair);min-height:44px}
+.tk > label{position:relative;flex:1;min-width:0;display:flex;align-items:center;gap:10px;padding:8px 0;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.tb{width:24px;height:24px;flex:none;border-radius:50%;display:grid;place-items:center;border:1.5px solid var(--accent);font-size:14px;font-weight:700;color:var(--accent-ink)}
+ol.steps input:focus-visible + .tb{outline:3px solid var(--accent);outline-offset:2px}
+.tn{flex:1;min-width:0;font-size:15px;line-height:1.3;overflow-wrap:anywhere}
+.tn i{display:block;font-size:13px;color:var(--muted)}
+.ta{font-size:15px;font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums}
+.tk.on .tb{background:var(--accent)}
+.tk.on .tn,.tk.on .ta{color:var(--muted);text-decoration:line-through;text-decoration-color:var(--faint)}
+.tk .edit,.addt{appearance:none;border:0;background:none;color:var(--accent);font-size:14px;cursor:pointer;padding:10px 0;white-space:nowrap}
+.addt{display:block;width:100%;text-align:left;border-top:.5px solid var(--hair)}
+.te{border-top:.5px solid var(--hair);padding:10px 0}
+.te input{background:var(--fill)!important;border-radius:8px!important;padding:8px 10px!important;font-size:16px!important}
+.te-r{display:flex;align-items:center;gap:8px;margin-top:8px}
+.te-r .val{flex:1 1 60px;min-width:0;text-align:right}
+.te-r .edit{appearance:none;border:0;background:none;color:var(--accent);font-weight:600;font-size:15px;padding:8px 0 8px 4px;cursor:pointer}
+.te .cap{margin-top:8px}
+.tks details summary{list-style:none;cursor:pointer;font-size:14px;color:var(--muted);padding:8px 0;border-top:.5px solid var(--hair)}
+.tks details summary::-webkit-details-marker{display:none}
+.tks details summary::after{content:" ›";color:var(--faint)}
+.tks details[open] summary::after{content:" ⌄"}
 .skip .box{border-color:var(--faint);color:var(--faint)}
 .skip .st,.skip .sa{color:var(--muted)}
 .alldone{display:flex;gap:14px;align-items:center;background:var(--accent);color:var(--accent-ink);border-radius:14px;padding:16px;font-weight:700;font-size:18px}
@@ -338,7 +361,8 @@ const DEFAULT_PLAN = {
   partnerDirectFrom: '2026-11',   // from this month the partner's share goes straight from WIO; '' = through NBD
   surprise: {monthly:0, from:''},   // set aside each month for unexpected costs; the pot stays in WIO and pays them first
   servicePot: {from:''},            // from this month the home service fee is set aside every month in NBD and the bill is paid from it
-  ideas: {}
+  ideas: {},
+  tasks: {}   // your own small to-dos under a step: {id: {step, name, amt, cur, from, to}}; they never change the sums
 };
 // Words that name people and places live in your data (plan.text), not in this public code.
 const LABELS = {partner:'Partner', partnerNote:'', rentTo:'landlord', rentDue:'', billsA:'Bills in EUR', billsB:'Bills in JPY', home:'home', utility:'Utilities', subsNote:''};
@@ -718,11 +742,62 @@ const ICONS = {
 const VIEWS = [['today','Today','Salary day'],['month','Month','This month'],['budget','Budget','Budget'],['grow','Grow','Grow']];
 
 /* ---------- Today: salary in, then the steps ---------- */
+/* Small tasks under a step. A step made only of payments (group) is done when all its tasks are ticked, and ticking it ticks them all.
+   Any other step keeps its own tick (the transfer) and may carry tasks of yours next to it. Ticks live in m.sub['step~task']. */
+const slug = t => String(t || 'x').replace(/[^\w]/g, '_');
+const money = (v, cur) => cur === 'EUR' ? eur(v) : cur === 'JPY' ? jpy(v) : cur === 'USD' ? usd(v) : aed(v);
+function withTasks(steps, key, p){
+  const m = S.months[key] || {}, sub = m.sub || {}, done = m.done || {};
+  const mine = Object.entries(S.plan.tasks || {}).filter(([, t]) => t && t.from <= key && (!t.to || key <= t.to)).sort((a, b) => a[0] < b[0] ? -1 : 1);
+  const out = steps.slice();
+  if (mine.some(([, t]) => t.step === 'own')) { const at = out.findIndex(s => s.id === 'ibkr' || s.id === 'wio'); out.splice(at < 0 ? out.length : at, 0, {id:'own', t:'Other payments', group:true, tasks:[], a:''}); }
+  for (const s of out) {
+    const seen = {};
+    s.tasks = (s.tasks || []).map(t => { let id = slug(t.id || t.n); seen[id] = (seen[id] || 0) + 1; if (seen[id] > 1) id += '_' + seen[id]; return {...t, id}; });
+    // a task whose step is not there this month still shows, under the last step before it that is
+    for (const [id, t] of mine) if (t.step === s.id) s.tasks.push({id, own:true, n:t.name || 'Task', amt:+t.amt || 0, cur:t.cur || 'AED', once:!!t.to && t.to === t.from, note:+t.amt && t.cur && t.cur !== 'AED' ? `≈ ${aed(t.cur === 'JPY' ? t.amt * p.aedPerJpy : t.amt / rateOf(p, t.cur))}` : ''});
+    const any = s.tasks.some(t => sub[s.id + '~' + t.id] != null);
+    for (const t of s.tasks) { t.k = s.id + '~' + t.id; t.done = sub[t.k] != null ? sub[t.k] : s.group && !any && !!done[s.id]; }
+    s.done = s.group && s.tasks.length ? s.tasks.every(t => t.done) : !!done[s.id];
+    s.all = s.done && s.tasks.every(t => t.done);
+  }
+  const lost = mine.filter(([, t]) => !out.some(s => s.id === t.step));
+  if (lost.length) { const w = out[out.length - 1]; for (const [id, t] of lost) { const k = t.step + '~' + id; w.tasks.push({id, own:true, k, n:t.name || 'Task', amt:+t.amt || 0, cur:t.cur || 'AED', note:'', done:!!sub[k]}); } w.all = w.done && w.tasks.every(t => t.done); }
+  return out;
+}
+const stepsNow = key => { const p = planFor(key), m = S.months[key] || {}; return withTasks(stepsFor(p, compute(p, monthIn(key), wioStart(key)), m), key, p); };
+// Tick one small task, or a whole group of them; the step's own tick follows
+function tickTask(k, on){
+  resetMemo();
+  const m = S.months[S.key] || (S.months[S.key] = {}), s = stepsNow(S.key).find(x => x.tasks.some(t => t.k === k)); if (!s) return;
+  m.sub = m.sub || {};
+  if (s.group) for (const t of s.tasks) m.sub[t.k] = t.k === k ? on : t.done; else m.sub[k] = on;
+  if (s.group) { m.done = m.done || {}; if (s.tasks.every(t => m.sub[t.k])) { m.done[s.id] = true; S.justDone = s.id; } else delete m.done[s.id]; }
+}
+function tickGroup(id, on){
+  resetMemo();
+  const m = S.months[S.key], s = stepsNow(S.key).find(x => x.id === id); if (!s || !s.group || !s.tasks.length) return;
+  m.sub = m.sub || {}; for (const t of s.tasks) m.sub[t.k] = !!on;
+}
+function tasksHtml(s, key){
+  const canAdd = !s.skip && !s.all && key >= thisKey && !s.tasks.some(t => t.own && t.id === S.editTask);
+  const rowOf = t => {
+    if (t.own && S.editTask === t.id) { const b = 'p.tasks.' + t.id, T0 = S.plan.tasks[t.id];
+      return `<div class="te">${txt(b + '.name', T0.name, {ph:'What needs to be done', label:'Name of the task'})}
+        <div class="te-r">${num(b + '.amt', T0.amt || null, {d2:!!(T0.amt % 1), empty:true, ph:'Amount', label:'Amount'})}<button type="button" class="chip" data-act="cycle" data-k="${b}.cur" data-opts="AED,EUR,JPY,USD" aria-label="Currency. Tap to change">${T0.cur || 'AED'}</button><button type="button" class="chip" data-act="task-rep" data-i="${t.id}" aria-label="How often. Tap to change">${T0.to === T0.from ? 'Once' : 'Monthly'}</button></div>
+        <div class="te-r"><button type="button" class="edit" style="color:var(--warn);font-weight:400;padding-left:0;margin-right:auto" data-act="task-del" data-i="${t.id}">Remove</button><button type="button" class="edit" data-act="task-ok">Save</button></div>
+        <p class="cap">A reminder for money already in your plan: it changes no sum. A new cost goes in Month, under unexpected costs.</p></div>`; }
+    return `<div class="tk${t.done ? ' on' : ''}"><label><input type="checkbox" id="${idOf('m.sub.' + t.k)}" data-k="m.sub.${t.k}"${t.done ? ' checked' : ''} aria-label="Done: ${esc(t.n)}"><span class="tb" aria-hidden="true">${t.done ? '✓' : ''}</span><span class="tn">${esc(t.n)}${t.note || t.once ? `<i>${esc([t.note, t.once ? 'this month only' : ''].filter(Boolean).join(' · '))}</i>` : ''}</span>${t.amt ? `<span class="ta">${money(t.amt, t.cur)}</span>` : ''}</label>${t.own ? `<button type="button" class="edit" data-act="task-edit" data-i="${t.id}" aria-label="Change ${esc(t.n)}">Edit</button>` : ''}</div>`;
+  };
+  const rows = s.tasks.map(rowOf).join(''), add = canAdd ? `<button type="button" class="addt" data-act="task-add" data-i="${s.id}">+ Add a small task</button>` : '';
+  if (!rows && !add) return '';
+  return `<div class="tks">${rows && s.all && !s.tasks.some(t => t.id === S.editTask) ? `<details${isOpen('t-' + s.id)}><summary>${s.tasks.length} small task${s.tasks.length > 1 ? 's' : ''} done</summary>${rows}</details>` : rows}${add}</div>`;
+}
 const SENT_BOX = {nbd:'nbd', hsbc:'hsbc', toPartner:'partner', ibkr:'ibkr'};
 function viewToday(p, R, key){
   const m = S.months[key] || {}, done = m.done || {};
-  const steps = stepsFor(p, R, m);
-  const live = steps.filter(s => !s.skip), nDone = live.filter(s => done[s.id]).length, next = live.find(s => !done[s.id]);
+  const steps = withTasks(stepsFor(p, R, m), key, p);
+  const live = steps.filter(s => !s.skip), nDone = live.filter(s => s.all).length, next = live.find(s => !s.all);
   const goalPct = Math.max(0, Math.min(100, R.wioSav / p.wioGoal * 100));
   const autos = [];
   for (const r of R.rows) if (r.auto && !r.paid) autos.push(r.sum === 'subs' ? `Subscriptions: ${r0(R.subsRevo)} Revo + ${r0(R.subsNbd)} NBD` : `${r.name} ${r0(r.aed)} (${r.from === 'NBD' ? 'NBD' : 'Revo'})`);
@@ -734,7 +809,7 @@ function viewToday(p, R, key){
   S.copyText = [
     `Budget + Savings — ${monthName(key)}`,
     `Salary ${usd(R.salaryUsd)} = ${aed(R.incomeMonth)}`,
-    ...steps.map((s,i) => `${i+1}. ${s.t}${s.a ? ': ' + s.a : ''}${done[s.id] ? ' ✓' : ''}`),
+    ...steps.flatMap((s,i) => [`${i+1}. ${s.t}${s.a ? ': ' + s.a : ''}${s.done ? ' ✓' : ''}`, ...s.tasks.map(t => `   - ${t.n}${t.amt ? ': ' + money(t.amt, t.cur) : ''}${t.done ? ' ✓' : ''}`)]),
     `Already paid: ${R.rows.filter(r => r.paid).map(r => r.name).join(', ') || 'nothing'}. Extra in Revo ${r0(R.extraRevo)}, in NBD ${r0(R.extraNbd)}.`,
     R.oneoffs.length ? `Unexpected costs: ${R.oneoffs.map(o => `${o.name || 'Cost'} ${r0(o.amt)} (${o.bank})`).join(', ')}` : '',
     `WIO savings before salary ${aed(R.start)}, after ${aed(R.wioSav)}. Saving ${aed(R.saveThis)}: ${r0(R.toIbkr)} to IBKR, ${r0(R.saveThis - R.toIbkr)} to WIO.`,
@@ -754,10 +829,11 @@ function viewToday(p, R, key){
   ${live.length && nDone === live.length ? `<div class="alldone"><b aria-hidden="true">✓</b><div>All done for ${MONTHS[+key.slice(5) - 1]}<span>${(S.months[addMonths(key, 1)] || {}).wioNow != null ? 'Every transfer was made.' : `${R.toIbkr ? `${aed(R.toIbkr)} sent to IBKR, ` : ''}WIO savings at ${aed(R.wioSav)}. Nothing else to move.`}</span></div></div>` : ''}
   <div class="progress"><span>${nDone} of ${live.length} done</span><div class="track" aria-hidden="true"><i style="width:${live.length ? nDone / live.length * 100 : 0}%"></i></div></div>
   <ol class="steps">
-    ${steps.map((s,i) => { const d = !!done[s.id];
+    ${steps.map((s,i) => { const d = s.done;
       const cls = [d ? 'done' : '', s.skip ? 'skip' : '', s === next ? 'next' : '', S.justDone === s.id ? 'justdone' : ''].join(' ').trim();
-      return `<li class="${cls}"><label>${s.skip ? '' : `<input type="checkbox" id="${idOf('m.done.' + s.id)}" data-k="m.done.${s.id}"${d ? ' checked' : ''} aria-label="Done: ${esc(s.t)}">`}<span class="box" aria-hidden="true">${d ? '✓' : s.skip ? '–' : i + 1}</span><span class="st">${esc(s.t)}${s === next ? '<span class="pill">Next</span>' : ''}${s.d ? `<span class="sd">${esc(s.d)}</span>` : ''}</span><span class="sa">${d && SENT_BOX[s.id] && s.total != null && (s.id !== 'toPartner' || R.direct) ? `${num('m.sent.' + SENT_BOX[s.id], s.total, {cls:'sent', empty:true, label:'Actually sent, ' + s.t})} AED` : s.a ? esc(s.a) : ''}</span>${partsHtml(s)}</label></li>`; }).join('')}
+      return `<li class="${cls}"><div class="sc"><label>${s.skip ? '' : `<input type="checkbox" id="${idOf('m.done.' + s.id)}" data-k="m.done.${s.id}"${d ? ' checked' : ''} aria-label="Done: ${esc(s.t)}">`}<span class="box" aria-hidden="true">${d ? '✓' : s.skip ? '–' : i + 1}</span><span class="st">${esc(s.t)}${s === next ? '<span class="pill">Next</span>' : ''}${s.d ? `<span class="sd">${esc(s.d)}</span>` : ''}</span><span class="sa">${d && SENT_BOX[s.id] && s.total != null && (s.id !== 'toPartner' || R.direct) ? `${num('m.sent.' + SENT_BOX[s.id], s.total, {cls:'sent', empty:true, label:'Actually sent, ' + s.t})} AED` : s.a ? esc(s.a) : ''}</span>${partsHtml(s)}</label>${tasksHtml(s, key)}</div></li>`; }).join('')}
   </ol>
+  ${key >= thisKey && !steps.some(s => s.id === 'own' && !s.all) ? `<button type="button" class="btn-plain" data-act="task-add" data-i="own">+ Add another payment</button>` : ''}
   <details class="more"><summary>Nothing to do for these</summary><ul>${autos.map(a => `<li>${esc(a)}</li>`).join('')}</ul></details>
   <div><button type="button" class="btn-plain" data-act="copy">Copy this month as text</button><div id="copybox"></div></div>`;
 }
@@ -927,7 +1003,7 @@ function viewMonth(p, R, key){
   const before = [
     row('Left in WIO right now', num('m.wioNow', m.wioNow, {empty:true, ph:r0(R.start), label:'Left in WIO right now'}), {tag:'label', unit:'AED', cap:'Everything in WIO before this salary'}),
     row('Left in Revo right now', num('m.extraRevo', m.extraRevo, {empty:true, ph:r0(carry.revo), label:'Left in Revo right now'}), {tag:'label', unit:'AED', cap:carry.revo && m.extraRevo == null ? `${r0(carry.revo)} left over from ${monthName(carry.from)}'s transfer` : 'Used first for this month, so less is sent'}),
-    row('Left in NBD right now', num('m.extraNbd', m.extraNbd, {empty:true, ph:r0(carry.nbd + (R.svc ? R.svc.start : 0)), label:'Left in NBD right now'}), {tag:'label', unit:'AED', cap:(carry.nbd && m.extraNbd == null ? `${r0(carry.nbd)} left over from ${monthName(carry.from)}'s transfer` : 'Used first for this month, so less is sent') + (R.svc && R.svc.start >= 0.5 ? `. ${r0(R.svc.start)} of it is the service-fee pot and stays` : '')}),
+    row('Left in NBD right now', num('m.extraNbd', m.extraNbd, {empty:true, ph:r0(carry.nbd + (R.svc ? R.svc.start : 0)), label:'Left in NBD right now'}), {tag:'label', unit:'AED', cap:(carry.nbd && m.extraNbd == null ? `${r0(carry.nbd)} left over from ${monthName(carry.from)}'s transfer` : 'Used first for this month, so less is sent') + (R.svc && R.svc.start >= 0.5 ? `. ${r0(R.svc.start)} of it is the service fee account: count it in, it stays there` : '')}),
     row('Sent to IBKR since last salary', num('m.ibkrSent', m.ibkrSent, {empty:true, ph:r0(ibkrOf(addMonths(key, -1), compute(planFor(addMonths(key, -1)), monthIn(addMonths(key, -1)), wioStart(addMonths(key, -1)))).v), label:'Sent to IBKR since last salary'}), {tag:'label', unit:'AED', cap:'Everything, the payday transfer included. Counted as saved'})
   ].join('');
   // one row per bill: this month's amount where it changes, a switch where it may already be paid
@@ -1151,7 +1227,7 @@ function chart(A, B, M){
 
 /* ---------- Settings: theme, and where your data lives ---------- */
 // Bump together with CACHE in sw.js on every release, so phones pick it up.
-const APP_VERSION = 19, APP_DATE = '21 Dec 2026';
+const APP_VERSION = 20, APP_DATE = '22 Dec 2026';
 const theme = () => { try { return localStorage.getItem('budget-theme') || 'auto'; } catch(e) { return 'auto'; } };
 function setTheme(v){
   try { if (v === 'auto') localStorage.removeItem('budget-theme'); else localStorage.setItem('budget-theme', v); } catch(e) {}
@@ -1249,16 +1325,20 @@ function stepsFor(p, R, m){
   if (rent) st.push(rent.paid ? {id:'rent', t:`${rent.name} to ${lb.rentTo}`, d:'Already paid this month', a:'done', skip:true}
                               : {id:'rent', t:`REVO → ${lb.rentTo} (${rent.name})`, d:`About ${aed(rent.aed)}` + (lb.rentDue ? `. ${lb.rentDue}` : ''), a:jpy(rent.orig)});
   for (const r of R.rows) if (r.from === 'REVO' && r.eur && !r.paid) st.push({id:'eur-' + r.id, t:`REVO → ${r.name} in EUR`, d:`${aed(r.aed)} at today’s rate`, a:eur(r.eurOut)});
-  if (R.zaba > 0) st.push({id:'zabapay', t:'ZABA: pay the euro bills', a:eur(R.zaba), total:R.zaba, cur:'EUR', parts:R.zabaParts.map(([n, v]) => [n, v])});
+  if (R.zaba > 0) st.push({id:'zabapay', t:'ZABA: pay the euro bills', a:eur(R.zaba), total:R.zaba, cur:'EUR', group:true,
+    // each bill on its own, unless you typed one total for this month
+    tasks:R.rows.filter(r => r.from === 'ZABA' && !r.paid).flatMap(r => r.sum === 'zg' && m.zgTotal == null ? p.zg.filter(z => +z.amt).map(z => ({id:'zg ' + z.name, n:z.name, amt:+z.amt, cur:'EUR', note:z.note && z.note !== 'N/A' && z.note !== 'No Idea' ? z.note : ''})) : [{id:r.id, n:r.name, amt:r.eurOut, cur:'EUR'}])});
   if (mort && !mort.paid) {
-    const bills = p.dxb.internet + R.serviceDxb + R.dewaDxb;
-    st.push({id:'dxb', t:R.svc && !R.serviceDxb ? `NBD: pay internet, ${lb.utility}` : `NBD: pay internet, service fee, ${lb.utility}`, a:aed(bills), total:bills,
-      d:R.svc ? (R.serviceDxb ? `The service fee comes from the pot${R.serviceExtra > 0 ? `, ${r0(R.serviceExtra)} of it from this salary` : ''}${R.svcEnd >= 0.5 ? `; ${r0(R.svcEnd)} stays in it` : ', which is then empty'}` : `Leave ${r0(p.dxb.service)} for the service fee in NBD: the pot is then ${r0(R.svcEnd)}`) : '',
-      parts:[['Internet', p.dxb.internet], ...(R.serviceDxb || !R.svc ? [['Service fee', R.serviceDxb]] : []), [lb.utility, R.dewaDxb]]});
+    const aside = R.svc ? p.dxb.service + R.serviceExtra : 0, bill = R.serviceDxb, bills = p.dxb.internet + R.dewaDxb + (R.svc ? aside : bill);
+    st.push({id:'dxb', t:`NBD: pay internet, ${lb.utility}, service fee`, a:aed(bills), total:bills, group:true,
+      tasks:[{id:'internet', n:'Internet', amt:p.dxb.internet}, {id:'utility', n:lb.utility, amt:R.dewaDxb, note:R.dewaTyped ? '' : 'The usual amount'},
+        ...(R.svc ? [{id:'aside', n:'Transfer to the service fee account', amt:aside, note:bill ? '' : `The account then holds ${r0(R.svcEnd)}`},
+          ...(bill ? [{id:'service', n:'Pay the service fee bill', amt:bill, note:`From the service fee account, not in the total; ${r0(R.svcEnd)} stays there`}] : [])]
+        : bill ? [{id:'service', n:'Service fee', amt:bill}] : [])].filter(t => +t.amt)});
     if (!R.direct) st.push({id:'toPartner', t:`NBD → ${lb.partner}`, d:lb.partnerNote, a:aed(R.toPartner), total:R.toPartner,
       parts:[[mort.name, mort.aed], ['Internet', -p.dxb.internet], ['Service fee (usual)', -p.dxb.service], [lb.utility, -R.dewaDxb]]});
   }
-  if (R.wioOneoffs > 0) st.push({id:'wiooff', t:'WIO: pay the unexpected costs', a:aed(R.wioOneoffs), total:R.wioOneoffs, parts:R.oneoffs.filter(o => o.bank === 'WIO').map(o => [o.name || 'Cost', +o.amt])});
+  if (R.wioOneoffs > 0) st.push({id:'wiooff', t:'WIO: pay the unexpected costs', a:aed(R.wioOneoffs), total:R.wioOneoffs, group:true, tasks:R.oneoffs.filter(o => o.bank === 'WIO').map(o => ({id:`${o.name || 'Cost'} ${o.from || ''}`, n:o.name || 'Cost', amt:+o.amt}))});
   if (R.toIbkr > 0) st.push({id:'ibkr', t:'REVO → IBKR for the ETF', d:R.sentHsbc != null ? 'Already in Revo from this month’s transfer' : `Savings over the ${aed(p.wioGoal)} WIO goal`, a:aed(R.toIbkr), total:R.toIbkr});
   const togo = p.wioGoal - R.wioSav;
   st.push({id:'wio', t:'Leave in WIO', d:`${aed(p.spendWio + R.petty)} of it is spending money for the month${R.petty >= 0.5 ? ` (${r0(R.petty)} rounded off savings)` : ''}${R.surEnd >= 0.5 ? `; ${aed(R.surEnd)} is the surprise pot` : ''}; ${aed(R.wioSav)} is savings` + (togo > 0 ? `, ${aed(togo)} short of ${r0(p.wioGoal)}` : `, goal of ${r0(p.wioGoal)} reached`),
@@ -1338,12 +1418,16 @@ document.addEventListener('input', e => { const el = e.target; if (el.dataset &&
 document.addEventListener('change', e => {
   const el = e.target; if (!el.dataset || !el.dataset.k) return;
   S.justDone = el.dataset.k.startsWith('m.done.') && el.checked ? el.dataset.k.slice(7) : null;
-  setKey(el.dataset.k, readEl(el)); render(); S.justDone = null;
+  const k = el.dataset.k;
+  if (k.startsWith('p.tasks.')) { setKey(k, readEl(el)); return; }   // still being typed: nothing to recalculate, and the button you tap next must not be redrawn
+  if (k.startsWith('m.sub.')) { tickTask(k.slice(6), el.checked); queueSave('months/' + S.key); cache(); }
+  else { setKey(k, readEl(el)); if (k.startsWith('m.done.')) { tickGroup(k.slice(7), el.checked); cache(); } }
+  render(); S.justDone = null;
 });
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches && e.target.matches('input.val, input.txt, input.big, input.mini, input.sent')) e.target.blur(); });
 
 function setView(v){
-  S.view = v;
+  S.view = v; S.editTask = null;
   try { localStorage.setItem('budget-savings-view', v); } catch(e) {}
   render(); window.scrollTo(0, 0);
 }
@@ -1366,6 +1450,26 @@ document.addEventListener('click', e => {
     m.oneoffs = m.oneoffs || [];
     listEdit('months/' + S.key, () => { if (act === 'add-oneoff') m.oneoffs.push({name:'', amt:0, bank:'REVO'}); else m.oneoffs.splice(+b.dataset.i, 1); });
     if (act === 'add-oneoff') { const f = document.getElementById(idOf(`m.oneoffs.${m.oneoffs.length - 1}.name`)); if (f) f.focus(); }
+    return;
+  }
+  if (act.startsWith('task-')) {
+    const ts = S.plan.tasks || (S.plan.tasks = {}), id = b.dataset.i;
+    const drop = x => { const t = ts[x]; if (!t) return; if (t.from < S.key && t.to !== t.from) t.to = addMonths(S.key, -1); else delete ts[x]; };   // earlier months keep it
+    const blank = () => { const t = ts[S.editTask]; if (t && !String(t.name || '').trim() && !+t.amt) delete ts[S.editTask]; };
+    listEdit('plan', () => {
+      if (act === 'task-add') {
+        blank();
+        const m = S.months[S.key] || (S.months[S.key] = {}), nid = 't' + Date.now().toString(36);
+        const s = stepsNow(S.key).find(x => x.id === id);   // what is ticked stays ticked, the new one starts open
+        if (s && s.group) { m.sub = m.sub || {}; for (const t of s.tasks) m.sub[t.k] = t.done; m.sub[id + '~' + nid] = false; if (m.done) delete m.done[id]; queueSave('months/' + S.key); }
+        ts[nid] = {step:id, name:'', amt:0, cur:'AED', from:S.key}; S.editTask = nid;
+      }
+      if (act === 'task-edit') { blank(); S.editTask = id; }
+      if (act === 'task-ok') { blank(); S.editTask = null; }
+      if (act === 'task-del') { drop(id); S.editTask = null; }
+      if (act === 'task-rep') { const t = ts[id]; if (t.to === t.from) delete t.to; else { t.from = S.key; t.to = S.key; } }
+    });
+    if (act === 'task-add') { const f = document.getElementById(idOf('p.tasks.' + S.editTask + '.name')); if (f) f.focus(); }
     return;
   }
   if (act === 'copy') {
